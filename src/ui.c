@@ -1,6 +1,10 @@
 
 #include "ui.h"
 #include "fonts.h"
+#include "request.h"
+
+#include <string.h>
+#include <stdio.h>
 
 static const UITheme theme = {
     .background = {15, 23, 42, 255},
@@ -13,13 +17,16 @@ static const UITheme theme = {
     .success    = {74, 222, 128, 255}
 };
 
+static const Color errorColor = {
+    248, 113, 113, 255
+};
+
 static UIButton methodButton;
 static UIButton sendButton;
 static UITextInput urlInput;
 
+static RequestState request;
 static bool controlsInitialized = false;
-static bool usePost = false;
-static bool sendClicked = false;
 
 static void DrawUIRegular(
     const char *text,
@@ -89,6 +96,7 @@ static void InitializeControls(void)
     );
 
     UI_TextInputInit(&urlInput);
+    Request_Init(&request);
 
     controlsInitialized = true;
 }
@@ -96,8 +104,7 @@ static void InitializeControls(void)
 static void DrawHeader(int width)
 {
     DrawRectangle(
-        0, 0,
-        width, 65,
+        0, 0, width, 65,
         theme.surface
     );
 
@@ -128,11 +135,9 @@ static void DrawHeader(int width)
 
 static void DrawSidebar(int height)
 {
-    const int sidebarWidth = 240;
-
     DrawRectangle(
         0, 65,
-        sidebarWidth, height - 95,
+        240, height - 95,
         theme.surface
     );
 
@@ -211,28 +216,44 @@ static void DrawRequestEditor(int width)
         48
     };
 
+    // GET/POST selection
     if (UI_ButtonUpdate(
         &methodButton,
         methodBounds
     ))
     {
-        usePost = !usePost;
+        HttpMethod nextMethod =
+            request.method == HTTP_METHOD_GET
+                ? HTTP_METHOD_POST
+                : HTTP_METHOD_GET;
+
+        Request_SetMethod(
+            &request,
+            nextMethod
+        );
 
         methodButton.label =
-            usePost ? "POST" : "GET";
+            Request_MethodName(request.method);
     }
 
+    // URL input
     UI_TextInputUpdate(
         &urlInput,
         urlBounds
     );
 
+    Request_SetURL(
+        &request,
+        urlInput.text
+    );
+
+    // Simulated Send
     if (UI_ButtonUpdate(
         &sendButton,
         sendBounds
     ))
     {
-        sendClicked = true;
+        Request_SendMock(&request);
     }
 
     UI_ButtonDraw(&methodButton);
@@ -270,9 +291,7 @@ static void DrawBodyEditor(int width)
 
     DrawUIMono(
         "JSON request body...",
-        contentX + 20,
-        270,
-        16,
+        contentX + 20, 270, 17,
         theme.muted
     );
 }
@@ -310,11 +329,96 @@ static void DrawResponseViewer(
         theme.border
     );
 
-    DrawUIMono(
-        "Response will appear here...",
+    if (request.status == REQUEST_IDLE)
+    {
+        DrawUIMono(
+            "Response will appear here...",
+            contentX + 20,
+            responseY + 20,
+            17,
+            theme.muted
+        );
+
+        return;
+    }
+
+    if (request.status == REQUEST_ERROR)
+    {
+        DrawUISemibold(
+            "Validation Error",
+            contentX + 20,
+            responseY + 20,
+            19,
+            errorColor
+        );
+
+        DrawUIRegular(
+            request.message,
+            contentX + 20,
+            responseY + 55,
+            16,
+            theme.text
+        );
+
+        return;
+    }
+
+    DrawUISemibold(
+        "Request Validated",
         contentX + 20,
         responseY + 20,
+        19,
+        theme.success
+    );
+
+    char methodLine[80];
+
+    snprintf(
+        methodLine,
+        sizeof(methodLine),
+        "Method: %s",
+        Request_MethodName(request.method)
+    );
+
+    DrawUIMono(
+        methodLine,
+        contentX + 20,
+        responseY + 60,
+        17,
+        theme.text
+    );
+
+    DrawUIMono(
+        "URL:",
+        contentX + 20,
+        responseY + 92,
+        17,
+        theme.muted
+    );
+
+    // Clip long URLs to the response panel.
+    BeginScissorMode(
+        contentX + 20,
+        responseY + 120,
+        contentWidth - 40,
+        28
+    );
+
+    DrawUIMono(
+        request.url,
+        contentX + 20,
+        responseY + 120,
         16,
+        theme.text
+    );
+
+    EndScissorMode();
+
+    DrawUIRegular(
+        "Simulation only - no HTTP request sent.",
+        contentX + 20,
+        responseY + 165,
+        15,
         theme.muted
     );
 }
@@ -340,12 +444,32 @@ static void DrawStatusBar(
         theme.border
     );
 
+    const char *statusText =
+        "API Forge | Ready";
+
+    Color statusColor = theme.muted;
+
+    if (request.status == REQUEST_ERROR)
+    {
+        statusText =
+            "API Forge | Invalid request";
+
+        statusColor = errorColor;
+    }
+    else if (request.status == REQUEST_VALIDATED)
+    {
+        statusText =
+            "API Forge | Request validated";
+
+        statusColor = theme.success;
+    }
+
     DrawUIRegular(
-        "API Forge | Ready",
+        statusText,
         20,
         height - 23,
         14,
-        theme.muted
+        statusColor
     );
 }
 
@@ -366,17 +490,5 @@ void UI_DrawWorkspace(
     DrawRequestEditor(width);
     DrawBodyEditor(width);
     DrawResponseViewer(width, height);
-
-    if (sendClicked)
-    {
-        DrawUIMono(
-            "Send clicked - HTTP coming in Milestone 2",
-            290,
-            500,
-            16,
-            theme.success
-        );
-    }
-
     DrawStatusBar(width, height);
 }

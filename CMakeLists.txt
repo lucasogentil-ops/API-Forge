@@ -18,6 +18,8 @@ add_executable(api-forge
     src/ui_controls.c
     src/fonts.c
     src/fonts.h
+    src/request.c
+    src/request.h
 )
 
 target_link_libraries(api-forge PRIVATE raylib)
