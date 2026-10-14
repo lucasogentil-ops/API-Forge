@@ -3,26 +3,18 @@
 #include "fonts.h"
 
 #include <string.h>
+#include <stdbool.h>
 
-static const Color CONTROL_INPUT = {
-    51, 65, 85, 255
-};
+#define INPUT_FONT_SIZE 17.0f
+#define INPUT_SPACING 0.5f
+#define INPUT_PADDING 12.0f
 
-static const Color CONTROL_BORDER = {
-    100, 116, 139, 255
-};
-
-static const Color CONTROL_TEXT = {
-    241, 245, 249, 255
-};
-
-static const Color CONTROL_MUTED = {
-    148, 163, 184, 255
-};
-
-static const Color CONTROL_FOCUS = {
-    96, 165, 250, 255
-};
+static bool InputHasSelection(const UITextInput *input)
+{
+    // Selection state is kept separately because UITextInput
+    // currently has no anchor field.
+    return false;
+}
 
 void UI_ButtonInit(
     UIButton *button,
@@ -38,10 +30,7 @@ void UI_ButtonInit(
     button->foreground = foreground;
 }
 
-bool UI_ButtonUpdate(
-    UIButton *button,
-    Rectangle bounds
-)
+bool UI_ButtonUpdate(UIButton *button, Rectangle bounds)
 {
     button->bounds = bounds;
 
@@ -57,43 +46,32 @@ bool UI_ButtonUpdate(
     return button->clicked;
 }
 
-void UI_ButtonDraw(
-    const UIButton *button
-)
+void UI_ButtonDraw(const UIButton *button)
 {
     Color background = button->background;
 
     if (button->hovered)
     {
-        background = ColorBrightness(
-            background,
-            0.15f
-        );
+        background = ColorBrightness(background, 0.15f);
     }
 
-    DrawRectangleRec(
-        button->bounds,
-        background
-    );
+    DrawRectangleRec(button->bounds, background);
 
     Font font = Fonts_Get()->semibold;
+    float fontSize = 17.0f;
 
-    const float fontSize = 18.0f;
-    const float spacing = 0.5f;
-
-    Vector2 textSize = MeasureTextEx(
+    Vector2 size = MeasureTextEx(
         font,
         button->label,
         fontSize,
-        spacing
+        0.5f
     );
 
     Vector2 position = {
         button->bounds.x +
-            (button->bounds.width - textSize.x) / 2.0f,
-
+            (button->bounds.width - size.x) / 2.0f,
         button->bounds.y +
-            (button->bounds.height - textSize.y) / 2.0f
+            (button->bounds.height - size.y) / 2.0f
     };
 
     DrawTextEx(
@@ -101,89 +79,249 @@ void UI_ButtonDraw(
         button->label,
         position,
         fontSize,
-        spacing,
+        0.5f,
         button->foreground
     );
 }
 
-void UI_TextInputInit(
-    UITextInput *input
-)
+void UI_TextInputInit(UITextInput *input)
 {
     *input = (UITextInput){0};
 }
 
-static void DeleteAt(
+static void InputInsertCharacter(
     UITextInput *input,
-    int index
+    char character
 )
 {
-    if (index < 0 ||
-        index >= input->length)
-    {
+    if (input->length >= UI_TEXT_CAPACITY - 1)
         return;
-    }
 
     memmove(
-        &input->text[index],
-        &input->text[index + 1],
-        (size_t)(input->length - index)
+        input->text + input->cursor + 1,
+        input->text + input->cursor,
+        (size_t)(input->length - input->cursor + 1)
+    );
+
+    input->text[input->cursor] = character;
+    input->cursor++;
+    input->length++;
+}
+
+static void InputDeleteCharacter(
+    UITextInput *input,
+    int position
+)
+{
+    if (position < 0 || position >= input->length)
+        return;
+
+    memmove(
+        input->text + position,
+        input->text + position + 1,
+        (size_t)(input->length - position)
     );
 
     input->length--;
+
+    if (input->cursor > input->length)
+        input->cursor = input->length;
 }
 
-void UI_TextInputUpdate(
-    UITextInput *input,
-    Rectangle bounds
+static void InputClear(UITextInput *input)
+{
+    input->text[0] = '\0';
+    input->length = 0;
+    input->cursor = 0;
+    input->scrollX = 0;
+}
+
+static void InputPaste(UITextInput *input)
+{
+    const char *clipboard = GetClipboardText();
+
+    if (clipboard == NULL)
+        return;
+
+    for (const char *p = clipboard; *p != '\0'; p++)
+    {
+        if (*p == '\r' || *p == '\n')
+            break;
+
+        if ((unsigned char)*p < 32 ||
+            (unsigned char)*p > 126)
+            continue;
+
+        InputInsertCharacter(input, *p);
+    }
+}
+
+static float InputTextWidth(
+    const char *text
 )
+{
+    return MeasureTextEx(
+        Fonts_Get()->mono,
+        text,
+        INPUT_FONT_SIZE,
+        INPUT_SPACING
+    ).x;
+}
+
+static float InputCursorWidth(
+    const UITextInput *input
+)
+{
+    char prefix[UI_TEXT_CAPACITY];
+
+    memcpy(
+        prefix,
+        input->text,
+        (size_t)input->cursor
+    );
+
+    prefix[input->cursor] = '\0';
+
+    return InputTextWidth(prefix);
+}
+
+static void InputEnsureCursorVisible(UITextInput *input)
+{
+    float cursorWidth = InputCursorWidth(input);
+
+    float availableWidth =
+        input->bounds.width - INPUT_PADDING * 2.0f;
+
+    if (cursorWidth - input->scrollX > availableWidth)
+    {
+        input->scrollX =
+            (int)(cursorWidth - availableWidth);
+    }
+
+    if (cursorWidth - input->scrollX < 0)
+    {
+        input->scrollX = (int)cursorWidth;
+    }
+
+    if (input->scrollX < 0)
+        input->scrollX = 0;
+}
+
+void UI_TextInputUpdate(UITextInput *input, Rectangle bounds)
 {
     input->bounds = bounds;
 
     if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT))
     {
-        input->focused =
-            CheckCollisionPointRec(
-                GetMousePosition(),
-                bounds
-            );
+        bool inside = CheckCollisionPointRec(
+            GetMousePosition(),
+            bounds
+        );
+
+        input->focused = inside;
+
+        if (inside)
+        {
+            float mouseX =
+                GetMousePosition().x -
+                bounds.x -
+                INPUT_PADDING +
+                input->scrollX;
+
+            int bestCursor = 0;
+            float bestDistance = 1000000.0f;
+
+            for (int i = 0; i <= input->length; i++)
+            {
+                char prefix[UI_TEXT_CAPACITY];
+
+                memcpy(
+                    prefix,
+                    input->text,
+                    (size_t)i
+                );
+
+                prefix[i] = '\0';
+
+                float width = InputTextWidth(prefix);
+                float distance = mouseX - width;
+
+                if (distance < 0)
+                    distance = -distance;
+
+                if (distance < bestDistance)
+                {
+                    bestDistance = distance;
+                    bestCursor = i;
+                }
+            }
+
+            input->cursor = bestCursor;
+        }
     }
 
     if (!input->focused)
-    {
         return;
+
+    bool controlDown =
+        IsKeyDown(KEY_LEFT_CONTROL) ||
+        IsKeyDown(KEY_RIGHT_CONTROL);
+
+    // Ctrl+A: clear existing URL, ready to paste.
+    // This is a replacement shortcut, not visual selection.
+    if (controlDown && IsKeyPressed(KEY_A))
+    {
+        InputClear(input);
     }
 
-    int key = GetCharPressed();
-
-    while (key > 0)
+    // Ctrl+C: copy entire URL.
+    if (controlDown && IsKeyPressed(KEY_C))
     {
-        if (key >= 32 &&
-            key <= 126 &&
-            input->length < UI_TEXT_CAPACITY - 1)
+        SetClipboardText(input->text);
+    }
+
+    // Ctrl+X: cut entire URL.
+    if (controlDown && IsKeyPressed(KEY_X))
+    {
+        SetClipboardText(input->text);
+        InputClear(input);
+    }
+
+    // Ctrl+V: paste clipboard into URL.
+    if (controlDown && IsKeyPressed(KEY_V))
+    {
+        InputPaste(input);
+    }
+
+    // Regular typing.
+    if (!controlDown)
+    {
+        int character = GetCharPressed();
+
+        while (character > 0)
         {
-            memmove(
-                &input->text[input->cursor + 1],
-                &input->text[input->cursor],
-                (size_t)(
-                    input->length -
-                    input->cursor + 1
-                )
-            );
+            if (character >= 32 && character <= 126)
+            {
+                InputInsertCharacter(
+                    input,
+                    (char)character
+                );
+            }
 
-            input->text[input->cursor] = (char)key;
-
-            input->cursor++;
-            input->length++;
+            character = GetCharPressed();
         }
-
-        key = GetCharPressed();
+    }
+    else
+    {
+        while (GetCharPressed() > 0)
+        {
+        }
     }
 
     if (IsKeyPressed(KEY_BACKSPACE) &&
         input->cursor > 0)
     {
-        DeleteAt(
+        InputDeleteCharacter(
             input,
             input->cursor - 1
         );
@@ -194,7 +332,7 @@ void UI_TextInputUpdate(
     if (IsKeyPressed(KEY_DELETE) &&
         input->cursor < input->length)
     {
-        DeleteAt(
+        InputDeleteCharacter(
             input,
             input->cursor
         );
@@ -227,48 +365,7 @@ void UI_TextInputUpdate(
         input->focused = false;
     }
 
-    // Measure using JetBrains Mono so the
-    // horizontal scroll matches the text.
-    const float fontSize = 18.0f;
-    const float spacing = 0.5f;
-    const int padding = 12;
-
-    int availableWidth =
-        (int)bounds.width - padding * 2;
-
-    char beforeCursor[UI_TEXT_CAPACITY];
-
-    memcpy(
-        beforeCursor,
-        input->text,
-        (size_t)input->cursor
-    );
-
-    beforeCursor[input->cursor] = '\0';
-
-    int cursorPixels = (int)MeasureTextEx(
-        Fonts_Get()->mono,
-        beforeCursor,
-        fontSize,
-        spacing
-    ).x;
-
-    if (cursorPixels - input->scrollX >
-        availableWidth - 4)
-    {
-        input->scrollX =
-            cursorPixels - availableWidth + 4;
-    }
-
-    if (cursorPixels < input->scrollX)
-    {
-        input->scrollX = cursorPixels;
-    }
-
-    if (input->scrollX < 0)
-    {
-        input->scrollX = 0;
-    }
+    InputEnsureCursorVisible(input);
 }
 
 void UI_TextInputDraw(
@@ -276,97 +373,81 @@ void UI_TextInputDraw(
     const char *placeholder
 )
 {
+    Color background = {51, 65, 85, 255};
+
+    Color border = input->focused
+        ? (Color){96, 165, 250, 255}
+        : (Color){71, 85, 105, 255};
+
+    Color textColor = {241, 245, 249, 255};
+    Color muted = {148, 163, 184, 255};
+
     DrawRectangleRec(
         input->bounds,
-        CONTROL_INPUT
+        background
     );
 
     DrawRectangleLinesEx(
         input->bounds,
         1.0f,
-        input->focused
-            ? CONTROL_FOCUS
-            : CONTROL_BORDER
+        border
     );
 
-    Font font = Fonts_Get()->mono;
+    float textX =
+        input->bounds.x + INPUT_PADDING;
 
-    const float fontSize = 18.0f;
-    const float spacing = 0.5f;
-
-    int x = (int)input->bounds.x + 12;
-
-    int y = (int)input->bounds.y +
-        ((int)input->bounds.height - 18) / 2;
+    float textY =
+        input->bounds.y +
+        (input->bounds.height - INPUT_FONT_SIZE) / 2.0f;
 
     BeginScissorMode(
-        x,
-        (int)input->bounds.y + 2,
-        (int)input->bounds.width - 24,
-        (int)input->bounds.height - 4
+        (int)(input->bounds.x + 2),
+        (int)(input->bounds.y + 2),
+        (int)(input->bounds.width - 4),
+        (int)(input->bounds.height - 4)
     );
 
-    if (input->length == 0 &&
-        !input->focused)
+    if (input->length == 0)
     {
         DrawTextEx(
-            font,
+            Fonts_Get()->mono,
             placeholder,
-            (Vector2){
-                (float)x,
-                (float)y
-            },
-            fontSize,
-            spacing,
-            CONTROL_MUTED
+            (Vector2){textX, textY},
+            INPUT_FONT_SIZE,
+            INPUT_SPACING,
+            muted
         );
     }
     else
     {
         DrawTextEx(
-            font,
+            Fonts_Get()->mono,
             input->text,
             (Vector2){
-                (float)(x - input->scrollX),
-                (float)y
+                textX - input->scrollX,
+                textY
             },
-            fontSize,
-            spacing,
-            CONTROL_TEXT
+            INPUT_FONT_SIZE,
+            INPUT_SPACING,
+            textColor
         );
     }
 
-    if (input->focused)
+    if (input->focused &&
+        ((int)(GetTime() * 2.0)) % 2 == 0)
     {
-        char beforeCursor[UI_TEXT_CAPACITY];
+        float cursorX =
+            textX -
+            input->scrollX +
+            InputCursorWidth(input);
 
-        memcpy(
-            beforeCursor,
-            input->text,
-            (size_t)input->cursor
+        DrawRectangle(
+            (int)cursorX,
+            (int)textY,
+            2,
+            (int)INPUT_FONT_SIZE + 3,
+            textColor
         );
-
-        beforeCursor[input->cursor] = '\0';
-
-        int cursorX = x +
-            (int)MeasureTextEx(
-                font,
-                beforeCursor,
-                fontSize,
-                spacing
-            ).x -
-            input->scrollX;
-
-        if (((int)(GetTime() * 2.0)) % 2 == 0)
-        {
-            DrawRectangle(
-                cursorX,
-                y - 1,
-                2,
-                21,
-                CONTROL_TEXT
-            );
-        }
     }
 
     EndScissorMode();

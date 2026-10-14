@@ -2,9 +2,10 @@
 #include "ui.h"
 #include "fonts.h"
 #include "request.h"
+#include "body_editor.h"
 
-#include <string.h>
 #include <stdio.h>
+#include <string.h>
 
 static const UITheme theme = {
     .background = {15, 23, 42, 255},
@@ -24,59 +25,58 @@ static const Color errorColor = {
 static UIButton methodButton;
 static UIButton sendButton;
 static UITextInput urlInput;
-
+static BodyEditor bodyEditor;
 static RequestState request;
+
 static bool controlsInitialized = false;
+static bool bodyError = false;
+static char bodyMessage[256] = {0};
 
 static void DrawUIRegular(
-    const char *text,
-    int x,
-    int y,
-    float size,
-    Color color
+    const char *text, int x, int y,
+    float size, Color color
 )
 {
     Fonts_DrawText(
         Fonts_Get()->regular,
         text,
         (Vector2){(float)x, (float)y},
-        size,
-        color
+        size, color
     );
 }
 
 static void DrawUISemibold(
-    const char *text,
-    int x,
-    int y,
-    float size,
-    Color color
+    const char *text, int x, int y,
+    float size, Color color
 )
 {
     Fonts_DrawText(
         Fonts_Get()->semibold,
         text,
         (Vector2){(float)x, (float)y},
-        size,
-        color
+        size, color
     );
 }
 
 static void DrawUIMono(
-    const char *text,
-    int x,
-    int y,
-    float size,
-    Color color
+    const char *text, int x, int y,
+    float size, Color color
 )
 {
     Fonts_DrawText(
         Fonts_Get()->mono,
         text,
         (Vector2){(float)x, (float)y},
-        size,
-        color
+        size, color
     );
+}
+
+static void ClearPreviousResult(void)
+{
+    request.status = REQUEST_IDLE;
+    request.message[0] = '\0';
+    bodyError = false;
+    bodyMessage[0] = '\0';
 }
 
 static void InitializeControls(void)
@@ -96,6 +96,7 @@ static void InitializeControls(void)
     );
 
     UI_TextInputInit(&urlInput);
+    BodyEditor_Init(&bodyEditor);
     Request_Init(&request);
 
     controlsInitialized = true;
@@ -103,84 +104,54 @@ static void InitializeControls(void)
 
 static void DrawHeader(int width)
 {
-    DrawRectangle(
-        0, 0, width, 65,
-        theme.surface
-    );
+    DrawRectangle(0, 0, width, 65, theme.surface);
 
     DrawUISemibold(
-        "API FORGE",
-        24, 18, 26,
-        theme.text
+        "API FORGE", 24, 18, 26, theme.text
     );
 
     DrawUIRegular(
         "Desktop API Testing Platform",
-        225, 25, 16,
-        theme.muted
+        225, 25, 16, theme.muted
     );
 
     DrawUIRegular(
-        "v0.1",
-        width - 75, 24, 16,
-        theme.muted
+        "v0.1", width - 75, 24, 16, theme.muted
     );
 
-    DrawLine(
-        0, 64,
-        width, 64,
-        theme.border
-    );
+    DrawLine(0, 64, width, 64, theme.border);
 }
 
 static void DrawSidebar(int height)
 {
     DrawRectangle(
-        0, 65,
-        240, height - 95,
-        theme.surface
+        0, 65, 240, height - 95, theme.surface
     );
 
     DrawUISemibold(
-        "WORKSPACE",
-        20, 95, 17,
-        theme.muted
+        "WORKSPACE", 20, 95, 17, theme.muted
     );
 
     DrawRectangle(
-        15, 140,
-        210, 42,
-        theme.input
+        15, 140, 210, 42, theme.input
     );
 
     DrawUIRegular(
-        "+ New Request",
-        28, 150, 17,
-        theme.text
+        "+ New Request", 28, 150, 17, theme.text
     );
 
-    DrawLine(
-        15, 205,
-        225, 205,
-        theme.border
-    );
+    DrawLine(15, 205, 225, 205, theme.border);
 
     DrawUISemibold(
-        "HISTORY",
-        20, 230, 17,
-        theme.muted
+        "HISTORY", 20, 230, 17, theme.muted
     );
 
     DrawUIRegular(
-        "No requests yet",
-        20, 265, 15,
-        theme.muted
+        "No requests yet", 20, 265, 15, theme.muted
     );
 
     DrawLine(
-        239, 65,
-        239, height - 30,
-        theme.border
+        239, 65, 239, height - 30, theme.border
     );
 }
 
@@ -190,16 +161,11 @@ static void DrawRequestEditor(int width)
     const int contentWidth = width - 300;
 
     DrawUISemibold(
-        "New Request",
-        contentX, 90, 22,
-        theme.text
+        "New Request", contentX, 90, 22, theme.text
     );
 
     Rectangle methodBounds = {
-        (float)contentX,
-        135,
-        100,
-        48
+        (float)contentX, 135, 100, 48
     };
 
     Rectangle urlBounds = {
@@ -210,57 +176,63 @@ static void DrawRequestEditor(int width)
     };
 
     Rectangle sendBounds = {
-        (float)(width - 170),
-        135,
-        140,
-        48
+        (float)(width - 170), 135, 140, 48
     };
 
-    // GET/POST selection
-    if (UI_ButtonUpdate(
-        &methodButton,
-        methodBounds
-    ))
+    if (UI_ButtonUpdate(&methodButton, methodBounds))
     {
         HttpMethod nextMethod =
             request.method == HTTP_METHOD_GET
                 ? HTTP_METHOD_POST
                 : HTTP_METHOD_GET;
 
-        Request_SetMethod(
-            &request,
-            nextMethod
-        );
+        Request_SetMethod(&request, nextMethod);
 
         methodButton.label =
             Request_MethodName(request.method);
+
+        ClearPreviousResult();
     }
 
-    // URL input
-    UI_TextInputUpdate(
-        &urlInput,
-        urlBounds
-    );
+    UI_TextInputUpdate(&urlInput, urlBounds);
 
-    Request_SetURL(
-        &request,
-        urlInput.text
-    );
-
-    // Simulated Send
-    if (UI_ButtonUpdate(
-        &sendButton,
-        sendBounds
-    ))
+    if (strcmp(request.url, urlInput.text) != 0)
     {
-        Request_SendMock(&request);
+        Request_SetURL(&request, urlInput.text);
+        ClearPreviousResult();
+    }
+
+    if (UI_ButtonUpdate(&sendButton, sendBounds))
+    {
+        bodyError = false;
+        bodyMessage[0] = '\0';
+
+        if (Request_SendMock(&request) &&
+            request.method == HTTP_METHOD_POST)
+        {
+            if (!BodyEditor_CheckJSON(
+                bodyEditor.text,
+                bodyMessage,
+                (int)sizeof(bodyMessage)
+            ))
+            {
+                bodyError = true;
+                request.status = REQUEST_ERROR;
+
+                snprintf(
+                    request.message,
+                    sizeof(request.message),
+                    "%s",
+                    bodyMessage
+                );
+            }
+        }
     }
 
     UI_ButtonDraw(&methodButton);
 
     UI_TextInputDraw(
-        &urlInput,
-        "Enter request URL..."
+        &urlInput, "Enter request URL..."
     );
 
     UI_ButtonDraw(&sendButton);
@@ -273,33 +245,39 @@ static void DrawBodyEditor(int width)
 
     DrawUISemibold(
         "Request Body",
-        contentX, 215, 20,
-        theme.text
+        contentX, 215, 20, theme.text
     );
 
-    DrawRectangle(
-        contentX, 250,
-        contentWidth, 150,
-        theme.surface
-    );
+    if (request.method == HTTP_METHOD_GET)
+    {
+        DrawUIRegular(
+            "GET requests do not use a body in this prototype",
+            contentX + 155, 220, 13, theme.muted
+        );
+    }
 
-    DrawRectangleLines(
-        contentX, 250,
-        contentWidth, 150,
-        theme.border
-    );
+    Rectangle editorBounds = {
+        (float)contentX,
+        250,
+        (float)contentWidth,
+        150
+    };
 
-    DrawUIMono(
-        "JSON request body...",
-        contentX + 20, 270, 17,
-        theme.muted
-    );
+    char previousText[BODY_CAPACITY];
+    memcpy(previousText, bodyEditor.text,
+           sizeof(previousText));
+
+    BodyEditor_Update(&bodyEditor, editorBounds);
+
+    if (strcmp(previousText, bodyEditor.text) != 0)
+    {
+        ClearPreviousResult();
+    }
+
+    BodyEditor_Draw(&bodyEditor);
 }
 
-static void DrawResponseViewer(
-    int width,
-    int height
-)
+static void DrawResponseViewer(int width, int height)
 {
     const int contentX = 270;
     const int contentWidth = width - 300;
@@ -308,24 +286,18 @@ static void DrawResponseViewer(
         height - responseY - 55;
 
     DrawUISemibold(
-        "Response",
-        contentX, 425, 20,
-        theme.text
+        "Response", contentX, 425, 20, theme.text
     );
 
     DrawRectangle(
-        contentX,
-        responseY,
-        contentWidth,
-        responseHeight,
+        contentX, responseY,
+        contentWidth, responseHeight,
         theme.surface
     );
 
     DrawRectangleLines(
-        contentX,
-        responseY,
-        contentWidth,
-        responseHeight,
+        contentX, responseY,
+        contentWidth, responseHeight,
         theme.border
     );
 
@@ -333,70 +305,54 @@ static void DrawResponseViewer(
     {
         DrawUIMono(
             "Response will appear here...",
-            contentX + 20,
-            responseY + 20,
-            17,
-            theme.muted
+            contentX + 20, responseY + 20,
+            17, theme.muted
         );
-
         return;
     }
 
     if (request.status == REQUEST_ERROR)
     {
         DrawUISemibold(
-            "Validation Error",
-            contentX + 20,
-            responseY + 20,
-            19,
-            errorColor
+            bodyError ? "JSON Body Error" : "Validation Error",
+            contentX + 20, responseY + 20,
+            19, errorColor
         );
 
         DrawUIRegular(
             request.message,
-            contentX + 20,
-            responseY + 55,
-            16,
-            theme.text
+            contentX + 20, responseY + 55,
+            16, theme.text
         );
-
         return;
     }
 
     DrawUISemibold(
         "Request Validated",
-        contentX + 20,
-        responseY + 20,
-        19,
-        theme.success
+        contentX + 20, responseY + 20,
+        19, theme.success
     );
 
     char methodLine[80];
 
     snprintf(
-        methodLine,
-        sizeof(methodLine),
+        methodLine, sizeof(methodLine),
         "Method: %s",
         Request_MethodName(request.method)
     );
 
     DrawUIMono(
         methodLine,
-        contentX + 20,
-        responseY + 60,
-        17,
-        theme.text
+        contentX + 20, responseY + 60,
+        17, theme.text
     );
 
     DrawUIMono(
         "URL:",
-        contentX + 20,
-        responseY + 92,
-        17,
-        theme.muted
+        contentX + 20, responseY + 92,
+        17, theme.muted
     );
 
-    // Clip long URLs to the response panel.
     BeginScissorMode(
         contentX + 20,
         responseY + 120,
@@ -406,82 +362,68 @@ static void DrawResponseViewer(
 
     DrawUIMono(
         request.url,
-        contentX + 20,
-        responseY + 120,
-        16,
-        theme.text
+        contentX + 20, responseY + 120,
+        16, theme.text
     );
 
     EndScissorMode();
 
+    if (request.method == HTTP_METHOD_POST)
+    {
+        DrawUIRegular(
+            "POST body: basic structure check passed",
+            contentX + 20, responseY + 155,
+            15, theme.success
+        );
+    }
+
     DrawUIRegular(
         "Simulation only - no HTTP request sent.",
-        contentX + 20,
-        responseY + 165,
-        15,
-        theme.muted
+        contentX + 20, responseY + 185,
+        15, theme.muted
     );
 }
 
-static void DrawStatusBar(
-    int width,
-    int height
-)
+static void DrawStatusBar(int width, int height)
 {
     DrawRectangle(
-        0,
-        height - 30,
-        width,
-        30,
-        theme.surface
+        0, height - 30,
+        width, 30, theme.surface
     );
 
     DrawLine(
-        0,
-        height - 30,
-        width,
-        height - 30,
+        0, height - 30,
+        width, height - 30,
         theme.border
     );
 
-    const char *statusText =
-        "API Forge | Ready";
-
+    const char *statusText = "API Forge | Ready";
     Color statusColor = theme.muted;
 
     if (request.status == REQUEST_ERROR)
     {
-        statusText =
-            "API Forge | Invalid request";
+        statusText = bodyError
+            ? "API Forge | JSON body error"
+            : "API Forge | Invalid URL";
 
         statusColor = errorColor;
     }
     else if (request.status == REQUEST_VALIDATED)
     {
-        statusText =
-            "API Forge | Request validated";
-
+        statusText = "API Forge | Request validated";
         statusColor = theme.success;
     }
 
     DrawUIRegular(
-        statusText,
-        20,
-        height - 23,
-        14,
-        statusColor
+        statusText, 20, height - 23,
+        14, statusColor
     );
 }
 
-void UI_DrawWorkspace(
-    int width,
-    int height
-)
+void UI_DrawWorkspace(int width, int height)
 {
     if (!controlsInitialized)
-    {
         InitializeControls();
-    }
 
     ClearBackground(theme.background);
 

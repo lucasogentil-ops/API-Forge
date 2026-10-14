@@ -20,6 +20,8 @@ add_executable(api-forge
     src/fonts.h
     src/request.c
     src/request.h
+    src/body_editor.c
+    src/body_editor.h
 )
 
 target_link_libraries(api-forge PRIVATE raylib)
