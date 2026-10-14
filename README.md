@@ -1,0 +1,24 @@
+
+# API Forge
+
+API Forge is a lightweight desktop API testing
+application built using C and Raylib.
+
+## Technology
+- C11
+- Raylib
+- CMake
+- MinGW-w64 GCC
+
+## Platform
+Windows
+
+## Development Status
+Milestone 1 - GUI Development
+
+## Planned Features
+- GET and POST requests
+- Request body editor
+- API response viewer
+- Multiple request tabs
+- Local request history
