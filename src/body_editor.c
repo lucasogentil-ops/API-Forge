@@ -429,22 +429,22 @@ void BodyEditor_Update(BodyEditor *editor, Rectangle bounds)
     }
 
     if (!controlDown &&
-        (IsKeyPressed(KEY_ENTER) ||
-         IsKeyPressed(KEY_KP_ENTER)))
+        ((IsKeyPressed(KEY_ENTER) || IsKeyPressedRepeat(KEY_ENTER)) ||
+         (IsKeyPressed(KEY_KP_ENTER) || IsKeyPressedRepeat(KEY_KP_ENTER))))
     {
         InsertCharacter(editor, '\n');
         changedText = true;
     }
 
-    if (!controlDown && IsKeyPressed(KEY_TAB))
+    if (!controlDown && (IsKeyPressed(KEY_TAB) || IsKeyPressedRepeat(KEY_TAB)))
     {
         InsertCharacter(editor, ' ');
         InsertCharacter(editor, ' ');
         changedText = true;
     }
 
-    // Backspace
-    if (IsKeyPressed(KEY_BACKSPACE))
+    // Backspace: initial press and operating-system-style held-key repeat.
+    if ((IsKeyPressed(KEY_BACKSPACE) || IsKeyPressedRepeat(KEY_BACKSPACE)))
     {
         if (HasSelection(editor))
         {
@@ -460,8 +460,8 @@ void BodyEditor_Update(BodyEditor *editor, Rectangle bounds)
         }
     }
 
-    // Delete
-    if (IsKeyPressed(KEY_DELETE))
+    // Delete: initial press and held-key repeat.
+    if ((IsKeyPressed(KEY_DELETE) || IsKeyPressedRepeat(KEY_DELETE)))
     {
         if (HasSelection(editor))
         {
@@ -476,8 +476,8 @@ void BodyEditor_Update(BodyEditor *editor, Rectangle bounds)
         }
     }
 
-    // Horizontal cursor movement
-    if (IsKeyPressed(KEY_LEFT))
+    // Horizontal cursor movement with held-key repeat.
+    if ((IsKeyPressed(KEY_LEFT) || IsKeyPressedRepeat(KEY_LEFT)))
     {
         if (editor->cursor > 0)
             editor->cursor--;
@@ -485,7 +485,7 @@ void BodyEditor_Update(BodyEditor *editor, Rectangle bounds)
         movedCursor = true;
     }
 
-    if (IsKeyPressed(KEY_RIGHT))
+    if ((IsKeyPressed(KEY_RIGHT) || IsKeyPressedRepeat(KEY_RIGHT)))
     {
         if (editor->cursor < editor->length)
             editor->cursor++;
@@ -493,7 +493,7 @@ void BodyEditor_Update(BodyEditor *editor, Rectangle bounds)
         movedCursor = true;
     }
 
-    if (IsKeyPressed(KEY_HOME))
+    if ((IsKeyPressed(KEY_HOME) || IsKeyPressedRepeat(KEY_HOME)))
     {
         editor->cursor = LineStart(
             editor,
@@ -503,7 +503,7 @@ void BodyEditor_Update(BodyEditor *editor, Rectangle bounds)
         movedCursor = true;
     }
 
-    if (IsKeyPressed(KEY_END))
+    if ((IsKeyPressed(KEY_END) || IsKeyPressedRepeat(KEY_END)))
     {
         editor->cursor = LineEnd(
             editor,
@@ -525,7 +525,7 @@ void BodyEditor_Update(BodyEditor *editor, Rectangle bounds)
     }
 
     // Vertical cursor movement
-    if (IsKeyPressed(KEY_UP))
+    if ((IsKeyPressed(KEY_UP) || IsKeyPressedRepeat(KEY_UP)))
     {
         int line = LineNumber(
             editor,
@@ -545,7 +545,7 @@ void BodyEditor_Update(BodyEditor *editor, Rectangle bounds)
             editor->anchor = editor->cursor;
     }
 
-    if (IsKeyPressed(KEY_DOWN))
+    if ((IsKeyPressed(KEY_DOWN) || IsKeyPressedRepeat(KEY_DOWN)))
     {
         int line = LineNumber(
             editor,
