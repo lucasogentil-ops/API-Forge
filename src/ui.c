@@ -3,6 +3,7 @@
 #include "request.h"
 #include "body_editor.h"
 #include "http_async.h"
+#include "http_status.h"
 #include <stdlib.h>
 #include <stdio.h>
 #include <string.h>
@@ -354,9 +355,10 @@ static void DrawResponseViewer(int width,int height)
     if(tab->responseScroll>maxScroll) tab->responseScroll=maxScroll;
     BeginScissorMode(x+1,y+1,w-2,h-2);
     char statusLabel[64];
-    snprintf(statusLabel,sizeof(statusLabel),"HTTP %ld",tab->response.status_code);
+    snprintf(statusLabel,sizeof(statusLabel),"HTTP %ld %s",
+        tab->response.status_code, HttpStatus_Reason(tab->response.status_code));
     Semibold(statusLabel,innerX,y+15,20,
-        tab->response.status_code >= 400 ? errorColor : theme.success);
+        !HttpStatus_IsSuccess(tab->response.status_code) ? errorColor : theme.success);
     Regular("LIVE RESPONSE",x+w-175,y+20,13,theme.muted);
     DrawLine(innerX,y+top-1,x+w-20,y+top-1,theme.border);
     EndScissorMode();

@@ -27,6 +27,7 @@ add_executable(api-forge
     src/http_client.h
     src/http_async.c
     src/http_async.h
+    src/http_status.c
 )
 
 target_link_libraries(api-forge PRIVATE
