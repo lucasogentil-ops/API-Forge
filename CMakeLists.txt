@@ -7,11 +7,9 @@ set(CMAKE_C_STANDARD 11)
 set(CMAKE_C_STANDARD_REQUIRED ON)
 set(CMAKE_C_EXTENSIONS OFF)
 
-# Dependencies
 find_package(raylib CONFIG REQUIRED)
 find_package(CURL REQUIRED)
 
-# API Forge application
 add_executable(api-forge
     src/main.c
     src/app.c
@@ -25,15 +23,15 @@ add_executable(api-forge
     src/request.h
     src/body_editor.c
     src/body_editor.h
+    src/http_client.c
+    src/http_client.h
 )
 
-# Link Raylib and libcurl
 target_link_libraries(api-forge PRIVATE
     raylib
     CURL::libcurl
 )
 
-# Compiler warnings
 if(CMAKE_C_COMPILER_ID STREQUAL "GNU")
     target_compile_options(api-forge PRIVATE
         -Wall
