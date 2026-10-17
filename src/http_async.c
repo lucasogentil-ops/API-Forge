@@ -8,13 +8,20 @@
 struct HttpAsyncJob
 {
     HANDLE thread;
+    HttpMethod method;
     char *url;
+    char *body;
     HttpResponse response;
     bool success;
 };
 
 static char *CopyString(const char *source)
 {
+    if (source == NULL)
+    {
+        return NULL;
+    }
+
     size_t length = strlen(source) + 1;
     char *copy = malloc(length);
 
@@ -31,10 +38,12 @@ static DWORD WINAPI WorkerThread(LPVOID argument)
     HttpAsyncJob *job = argument;
 
     HttpRequest request = {
-        .method = HTTP_METHOD_GET,
+        .method = job->method,
         .url = job->url,
-        .body = NULL,
-        .content_type = NULL
+        .body = job->body,
+        .content_type = job->method == HTTP_METHOD_POST
+            ? "application/json"
+            : NULL
     };
 
     job->success = HttpClient_Send(
@@ -45,9 +54,18 @@ static DWORD WINAPI WorkerThread(LPVOID argument)
     return 0;
 }
 
-HttpAsyncJob *HttpAsync_StartGet(const char *url)
+static HttpAsyncJob *StartRequest(
+    HttpMethod method,
+    const char *url,
+    const char *body
+)
 {
     if (url == NULL)
+    {
+        return NULL;
+    }
+
+    if (method == HTTP_METHOD_POST && body == NULL)
     {
         return NULL;
     }
@@ -59,12 +77,25 @@ HttpAsyncJob *HttpAsync_StartGet(const char *url)
         return NULL;
     }
 
+    job->method = method;
     job->url = CopyString(url);
 
     if (job->url == NULL)
     {
         free(job);
         return NULL;
+    }
+
+    if (method == HTTP_METHOD_POST)
+    {
+        job->body = CopyString(body);
+
+        if (job->body == NULL)
+        {
+            free(job->url);
+            free(job);
+            return NULL;
+        }
     }
 
     job->thread = CreateThread(
@@ -78,12 +109,34 @@ HttpAsyncJob *HttpAsync_StartGet(const char *url)
 
     if (job->thread == NULL)
     {
+        free(job->body);
         free(job->url);
         free(job);
         return NULL;
     }
 
     return job;
+}
+
+HttpAsyncJob *HttpAsync_StartGet(const char *url)
+{
+    return StartRequest(
+        HTTP_METHOD_GET,
+        url,
+        NULL
+    );
+}
+
+HttpAsyncJob *HttpAsync_StartPost(
+    const char *url,
+    const char *json_body
+)
+{
+    return StartRequest(
+        HTTP_METHOD_POST,
+        url,
+        json_body
+    );
 }
 
 bool HttpAsync_TakeResult(
@@ -113,6 +166,8 @@ bool HttpAsync_TakeResult(
     memset(&job->response, 0, sizeof(job->response));
 
     CloseHandle(job->thread);
+
+    free(job->body);
     free(job->url);
     free(job);
 
@@ -132,6 +187,7 @@ void HttpAsync_Dispose(HttpAsyncJob *job)
 
     HttpClient_FreeResponse(&job->response);
 
+    free(job->body);
     free(job->url);
     free(job);
 }

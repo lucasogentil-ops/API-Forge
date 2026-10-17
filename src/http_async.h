@@ -10,6 +10,9 @@ typedef struct HttpAsyncJob HttpAsyncJob;
 /* Starts a GET request on a background thread. */
 HttpAsyncJob *HttpAsync_StartGet(const char *url);
 
+/* Starts a POST request with a JSON body on a background thread. */
+HttpAsyncJob *HttpAsync_StartPost(const char *url, const char *json_body);
+
 /*
  * Returns true once the request is complete.
  * The result is transferred to the caller.
