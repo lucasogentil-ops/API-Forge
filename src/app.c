@@ -1,8 +1,10 @@
 
 #include "app.h"
 #include "ui.h"
-#include <stdio.h>
 #include "fonts.h"
+#include "http_client.h"
+
+#include <stdio.h>
 
 void App_Init(AppState *app)
 {
@@ -13,6 +15,12 @@ void App_Init(AppState *app)
     app->backgroundColor = (Color){
         15, 23, 42, 255
     };
+
+    // Initialize libcurl before starting HTTP requests.
+    if (!HttpClient_Init())
+    {
+        fprintf(stderr, "Failed to initialize libcurl.\n");
+    }
 
     // Configure the window before initialization.
     SetConfigFlags(FLAG_WINDOW_RESIZABLE);
@@ -48,7 +56,6 @@ void App_Update(AppState *app)
     app->elapsedTime += GetFrameTime();
 }
 
-
 void App_Draw(const AppState *app)
 {
     BeginDrawing();
@@ -61,11 +68,17 @@ void App_Draw(const AppState *app)
     EndDrawing();
 }
 
-
 void App_Shutdown(void)
 {
+    // Finish and release background HTTP requests first.
+    UI_Shutdown();
+
     Fonts_Unload();
+
     CloseWindow();
+
+    // Shut down libcurl only after HTTP workers have finished.
+    HttpClient_Shutdown();
 
     printf("API Forge closed successfully.\n");
 }

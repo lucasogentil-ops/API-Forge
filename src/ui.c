@@ -2,6 +2,8 @@
 #include "fonts.h"
 #include "request.h"
 #include "body_editor.h"
+#include "http_async.h"
+#include <stdlib.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -25,12 +27,83 @@ typedef struct {
     char bodyMessage[256];
     int responseScroll;
     int number;
+    unsigned generation;
+    HttpResponse response;
 } RequestTab;
 
 static RequestTab tabs[MAX_REQUEST_TABS];
 static int tabCount=0, activeTab=0, nextTabNumber=1;
 static bool initialized=false;
 static UIButton methodButton, sendButton;
+
+typedef struct PendingGet {
+    HttpAsyncJob *job;
+    int tabNumber;
+    unsigned generation;
+    struct PendingGet *next;
+} PendingGet;
+
+static PendingGet *pendingGets = NULL;
+
+static void PollRequests(void)
+{
+    PendingGet **link = &pendingGets;
+    while (*link) {
+        PendingGet *item = *link;
+        HttpResponse response = {0};
+        bool success = false;
+        if (!HttpAsync_TakeResult(item->job, &response, &success)) {
+            link = &item->next;
+            continue;
+        }
+        for (int i = 0; i < tabCount; i++) {
+            RequestTab *tab = &tabs[i];
+            if (tab->number == item->tabNumber &&
+                tab->generation == item->generation &&
+                tab->request.status == REQUEST_LOADING) {
+                tab->response = response;
+                memset(&response, 0, sizeof(response));
+                tab->request.status = success ? REQUEST_COMPLETED : REQUEST_ERROR;
+                snprintf(tab->request.message, sizeof(tab->request.message),
+                    "%s", success ? "Request completed." :
+                    (tab->response.error_message ? tab->response.error_message : "Network request failed."));
+                break;
+            }
+        }
+        HttpClient_FreeResponse(&response);
+        *link = item->next;
+        free(item);
+    }
+}
+
+static void StartGet(RequestTab *tab)
+{
+    char error[REQUEST_MESSAGE_CAPACITY];
+    if (!Request_ValidateURL(tab->request.url, error, sizeof(error))) {
+        tab->request.status = REQUEST_ERROR;
+        snprintf(tab->request.message, sizeof(tab->request.message), "%s", error);
+        return;
+    }
+    PendingGet *item = calloc(1, sizeof(*item));
+    if (item == NULL) {
+        tab->request.status = REQUEST_ERROR;
+        snprintf(tab->request.message, sizeof(tab->request.message), "Out of memory.");
+        return;
+    }
+    item->job = HttpAsync_StartGet(tab->request.url);
+    if (item->job == NULL) {
+        free(item);
+        tab->request.status = REQUEST_ERROR;
+        snprintf(tab->request.message, sizeof(tab->request.message), "Could not start HTTP request.");
+        return;
+    }
+    item->tabNumber = tab->number;
+    item->generation = tab->generation;
+    item->next = pendingGets;
+    pendingGets = item;
+    tab->request.status = REQUEST_LOADING;
+    snprintf(tab->request.message, sizeof(tab->request.message), "Sending GET request...");
+}
 
 static void Text(Font font,const char *s,int x,int y,float size,Color color)
 {
@@ -62,6 +135,8 @@ static void Initialize(void)
 static RequestTab *Current(void) { return &tabs[activeTab]; }
 static void ClearResult(RequestTab *tab)
 {
+    tab->generation++;
+    HttpClient_FreeResponse(&tab->response);
     tab->request.status=REQUEST_IDLE;
     tab->request.message[0]='\0';
     tab->bodyError=false;
@@ -88,6 +163,7 @@ static void AddTab(void)
 static void CloseTab(int index)
 {
     if(index<0 || index>=tabCount) return;
+    HttpClient_FreeResponse(&tabs[index].response);
     if(tabCount==1) {
         /* Keep one empty tab so the workspace is always usable. */
         InitTab(&tabs[0]);
@@ -189,8 +265,11 @@ static void DrawRequestEditor(int width)
         tab->bodyError=false;
         tab->bodyMessage[0]='\0';
         tab->responseScroll=0;
-        if(Request_SendMock(&tab->request) && tab->request.method==HTTP_METHOD_POST) {
-            if(!BodyEditor_CheckJSON(tab->body.text,tab->bodyMessage,(int)sizeof(tab->bodyMessage))) {
+        ClearResult(tab);
+        if (tab->request.method == HTTP_METHOD_GET) {
+            StartGet(tab);
+        } else if (Request_SendMock(&tab->request)) {
+            if (!BodyEditor_CheckJSON(tab->body.text,tab->bodyMessage,(int)sizeof(tab->bodyMessage))) {
                 tab->bodyError=true;
                 tab->request.status=REQUEST_ERROR;
                 snprintf(tab->request.message,sizeof(tab->request.message),"%s",tab->bodyMessage);
@@ -248,9 +327,15 @@ static void DrawResponseViewer(int width,int height)
         Mono("Response will appear here...",x+20,y+20,17,theme.muted);
         EndScissorMode();return;
     }
+    if(tab->request.status==REQUEST_LOADING) {
+        BeginScissorMode(x+1,y+1,w-2,h-2);
+        Semibold("Sending GET request...",x+20,y+20,19,theme.muted);
+        EndScissorMode();return;
+    }
     if(tab->request.status==REQUEST_ERROR) {
         BeginScissorMode(x+1,y+1,w-2,h-2);
-        Semibold(tab->bodyError?"JSON Body Error":"Validation Error",x+20,y+20,19,errorColor);
+        Semibold(tab->bodyError?"JSON Body Error":
+            (tab->response.error_message?"Network Error":"Validation Error"),x+20,y+20,19,errorColor);
         Regular(tab->request.message,x+20,y+55,16,theme.text);
         EndScissorMode();return;
     }
@@ -258,8 +343,11 @@ static void DrawResponseViewer(int width,int height)
     const char *json=post
         ? "{\n  \"success\": true,\n  \"method\": \"POST\",\n  \"message\": \"Mock resource created\",\n  \"id\": 101,\n  \"status\": 201\n}"
         : "{\n  \"success\": true,\n  \"method\": \"GET\",\n  \"message\": \"Mock response generated\",\n  \"data\": {\n    \"id\": 1,\n    \"title\": \"API Forge sample\"\n  },\n  \"status\": 200\n}";
+    bool real = tab->request.status == REQUEST_COMPLETED;
+    if (real) json = tab->response.body ? tab->response.body : "";
     const int top=57,lineHeight=23,innerX=x+20,visible=h-top-12;
-    int contentHeight=12+32+23+23+32+30+CountLines(json)*lineHeight+20;
+    int contentHeight=real ? (12+32+30+CountLines(json)*lineHeight+20) :
+        (12+32+23+23+32+30+CountLines(json)*lineHeight+20);
     int maxScroll=contentHeight-visible;
     if(maxScroll<0) maxScroll=0;
     Rectangle panel={(float)x,(float)y,(float)w,(float)h};
@@ -268,16 +356,22 @@ static void DrawResponseViewer(int width,int height)
     if(tab->responseScroll<0) tab->responseScroll=0;
     if(tab->responseScroll>maxScroll) tab->responseScroll=maxScroll;
     BeginScissorMode(x+1,y+1,w-2,h-2);
-    Semibold(post?"201 Created":"200 OK",innerX,y+15,20,theme.success);
-    Regular("MOCK RESPONSE",x+w-175,y+20,13,theme.muted);
+    char statusLabel[64];
+    if (real) snprintf(statusLabel,sizeof(statusLabel),"HTTP %ld",tab->response.status_code);
+    else snprintf(statusLabel,sizeof(statusLabel),"%s",post?"201 Created":"200 OK");
+    Semibold(statusLabel,innerX,y+15,20,
+        real && tab->response.status_code >= 400 ? errorColor : theme.success);
+    Regular(real?"LIVE RESPONSE":"MOCK RESPONSE",x+w-175,y+20,13,theme.muted);
     DrawLine(innerX,y+top-1,x+w-20,y+top-1,theme.border);
     EndScissorMode();
     if(visible<=0) return;
     BeginScissorMode(innerX,y+top,w-40,visible);
     int lineY=y+top+12-tab->responseScroll;
-    Semibold("Headers",innerX,lineY,16,theme.text);lineY+=32;
-    Mono("Content-Type: application/json",innerX,lineY,15,theme.muted);lineY+=23;
-    Mono("X-API-Forge-Mock: true",innerX,lineY,15,theme.muted);lineY+=32;
+    if (!real) {
+        Semibold("Headers",innerX,lineY,16,theme.text);lineY+=32;
+        Mono("Content-Type: application/json",innerX,lineY,15,theme.muted);lineY+=23;
+        Mono("X-API-Forge-Mock: true",innerX,lineY,15,theme.muted);lineY+=32;
+    }
     Semibold("Body",innerX,lineY,16,theme.text);lineY+=30;
     DrawLines(json,innerX,lineY,lineHeight,theme.text);
     EndScissorMode();
@@ -292,6 +386,11 @@ static void DrawStatusBar(int width,int height)
     if(tab->request.status==REQUEST_ERROR) {
         status=tab->bodyError?"API Forge | JSON body error":"API Forge | Invalid URL";
         color=errorColor;
+    } else if(tab->request.status==REQUEST_LOADING) {
+        status="API Forge | Sending GET request...";
+    } else if(tab->request.status==REQUEST_COMPLETED) {
+        status="API Forge | Live GET completed";
+        color=theme.success;
     } else if(tab->request.status==REQUEST_VALIDATED) {
         status=tab->request.method==HTTP_METHOD_POST?"API Forge | Mock 201 Created":"API Forge | Mock 200 OK";
         color=theme.success;
@@ -301,6 +400,7 @@ static void DrawStatusBar(int width,int height)
 void UI_DrawWorkspace(int width,int height)
 {
     if(!initialized) Initialize();
+    PollRequests();
     ClearBackground(theme.background);
     DrawHeader(width);
     DrawSidebar(height);
@@ -309,4 +409,17 @@ void UI_DrawWorkspace(int width,int height)
     DrawBodyEditor(width);
     DrawResponseViewer(width,height);
     DrawStatusBar(width,height);
+}
+
+void UI_Shutdown(void)
+{
+    while (pendingGets != NULL) {
+        PendingGet *item = pendingGets;
+        pendingGets = item->next;
+        HttpAsync_Dispose(item->job);
+        free(item);
+    }
+    for (int i = 0; i < tabCount; i++) {
+        HttpClient_FreeResponse(&tabs[i].response);
+    }
 }

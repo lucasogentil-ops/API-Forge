@@ -67,4 +67,12 @@ void UI_TextInputDraw(
 
 void UI_DrawWorkspace(int width, int height);
 
+/*
+ * Finish outstanding HTTP requests and
+ * release UI-owned networking resources.
+ *
+ * Call before HttpClient_Shutdown().
+ */
+void UI_Shutdown(void);
+
 #endif

@@ -5,20 +5,18 @@
 #include <stdbool.h>
 #include <stddef.h>
 
+#include "http_client.h"
+
 #define REQUEST_URL_CAPACITY 2048
 #define REQUEST_MESSAGE_CAPACITY 256
 
 typedef enum
 {
-    HTTP_METHOD_GET = 0,
-    HTTP_METHOD_POST
-} HttpMethod;
-
-typedef enum
-{
     REQUEST_IDLE = 0,
     REQUEST_ERROR,
-    REQUEST_VALIDATED
+    REQUEST_VALIDATED,
+    REQUEST_LOADING,
+    REQUEST_COMPLETED
 } RequestStatus;
 
 typedef struct

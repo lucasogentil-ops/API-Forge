@@ -25,6 +25,8 @@ add_executable(api-forge
     src/body_editor.h
     src/http_client.c
     src/http_client.h
+    src/http_async.c
+    src/http_async.h
 )
 
 target_link_libraries(api-forge PRIVATE
