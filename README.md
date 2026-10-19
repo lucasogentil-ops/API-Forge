@@ -15,15 +15,16 @@ Windows
 
 ## Development Status
 Milestone 1 - GUI Development
+Milestone 2 - HTTPS Request Headers and Testing
 
-## Planned Features
+## Milestone 1 Features
 - GET and POST requests
 - Request body editor
 - API response viewer
 - Multiple request tabs
 - Local request history
 
-Milestone 2 - HTTPS Request Headers and Testing
+## Milestone 2 Features
 -  Display real response headers.
 -  Support custom request headers.
 -  Improve network error handling.
