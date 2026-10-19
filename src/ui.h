@@ -39,31 +39,17 @@ typedef struct
     bool focused;
 } UITextInput;
 
-void UI_ButtonInit(
-    UIButton *button,
-    const char *label,
-    Color background,
-    Color foreground
-);
+void UI_ButtonInit(UIButton *button, const char *label, Color background, Color foreground);
 
-bool UI_ButtonUpdate(
-    UIButton *button,
-    Rectangle bounds
-);
+bool UI_ButtonUpdate(UIButton *button, Rectangle bounds);
 
 void UI_ButtonDraw(const UIButton *button);
 
 void UI_TextInputInit(UITextInput *input);
 
-void UI_TextInputUpdate(
-    UITextInput *input,
-    Rectangle bounds
-);
+void UI_TextInputUpdate(UITextInput *input, Rectangle bounds);
 
-void UI_TextInputDraw(
-    const UITextInput *input,
-    const char *placeholder
-);
+void UI_TextInputDraw(const UITextInput *input, const char *placeholder);
 
 void UI_DrawWorkspace(int width, int height);
 

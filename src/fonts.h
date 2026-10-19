@@ -18,12 +18,6 @@ void Fonts_Unload(void);
 
 const AppFonts *Fonts_Get(void);
 
-void Fonts_DrawText(
-    Font font,
-    const char *text,
-    Vector2 position,
-    float size,
-    Color color
-);
+void Fonts_DrawText(Font font, const char *text, Vector2 position, float size, Color color);
 
 #endif

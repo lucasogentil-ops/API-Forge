@@ -7,6 +7,10 @@
 
 typedef struct HttpAsyncJob HttpAsyncJob;
 
+/* Copies the URL, body, and custom headers before starting the worker. */
+HttpAsyncJob *HttpAsync_StartWithHeaders(HttpMethod method, const char *url, const char *body,
+                                         const char *headers);
+
 /* Starts a GET request on a background thread. */
 HttpAsyncJob *HttpAsync_StartGet(const char *url);
 
@@ -18,13 +22,12 @@ HttpAsyncJob *HttpAsync_StartPost(const char *url, const char *json_body);
  * The result is transferred to the caller.
  * After this returns true, the job pointer must not be reused.
  */
-bool HttpAsync_TakeResult(
-    HttpAsyncJob *job,
-    HttpResponse *response,
-    bool *success
-);
+bool HttpAsync_TakeResult(HttpAsyncJob *job, HttpResponse *response, bool *success);
 
-/* Waits for a job, then releases all its resources. */
+/* Request cancellation without waiting. Keep polling or dispose afterward. */
+void HttpAsync_Cancel(HttpAsyncJob *job);
+
+/* Cancels and joins the worker before releasing its resources. */
 void HttpAsync_Dispose(HttpAsyncJob *job);
 
 #endif
