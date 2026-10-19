@@ -22,3 +22,10 @@ Milestone 1 - GUI Development
 - API response viewer
 - Multiple request tabs
 - Local request history
+
+Milestone 2 - HTTPS Request Headers and Testing
+-  Display real response headers.
+-  Support custom request headers.
+-  Improve network error handling.
+-  Refine asynchronous requests, cancellation, and tab handling.
+-  Improve code readability while preserving functionality.
