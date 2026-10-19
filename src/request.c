@@ -13,10 +13,7 @@ void Request_Init(RequestState *request)
     request->status = REQUEST_IDLE;
 }
 
-void Request_SetMethod(
-    RequestState *request,
-    HttpMethod method
-)
+void Request_SetMethod(RequestState *request, HttpMethod method)
 {
     if (request->method != method)
     {
@@ -26,30 +23,18 @@ void Request_SetMethod(
     }
 }
 
-void Request_SetURL(
-    RequestState *request,
-    const char *url
-)
+void Request_SetURL(RequestState *request, const char *url)
 {
     if (strcmp(request->url, url) != 0)
     {
-        snprintf(
-            request->url,
-            sizeof(request->url),
-            "%s",
-            url
-        );
+        snprintf(request->url, sizeof(request->url), "%s", url);
 
         request->status = REQUEST_IDLE;
         request->message[0] = '\0';
     }
 }
 
-static void SetError(
-    char *error,
-    size_t capacity,
-    const char *message
-)
+static void SetError(char *error, size_t capacity, const char *message)
 {
     if (capacity > 0 && error != NULL)
     {
@@ -57,19 +42,11 @@ static void SetError(
     }
 }
 
-bool Request_ValidateURL(
-    const char *url,
-    char *error,
-    size_t errorCapacity
-)
+bool Request_ValidateURL(const char *url, char *error, size_t errorCapacity)
 {
     if (url == NULL || url[0] == '\0')
     {
-        SetError(
-            error,
-            errorCapacity,
-            "Please enter a request URL."
-        );
+        SetError(error, errorCapacity, "Please enter a request URL.");
 
         return false;
     }
@@ -86,25 +63,14 @@ bool Request_ValidateURL(
     }
     else
     {
-        SetError(
-            error,
-            errorCapacity,
-            "URL must start with http:// or https://"
-        );
+        SetError(error, errorCapacity, "URL must start with http:// or https://");
 
         return false;
     }
 
-    if (*host == '\0' ||
-        *host == '/' ||
-        *host == '?' ||
-        *host == '#')
+    if (*host == '\0' || *host == '/' || *host == '?' || *host == '#')
     {
-        SetError(
-            error,
-            errorCapacity,
-            "Please enter a valid hostname."
-        );
+        SetError(error, errorCapacity, "Please enter a valid hostname.");
 
         return false;
     }
@@ -113,18 +79,11 @@ bool Request_ValidateURL(
     // no spaces or invalid control characters.
     const char *cursor = host;
 
-    while (*cursor != '\0' &&
-           *cursor != '/' &&
-           *cursor != '?' &&
-           *cursor != '#')
+    while (*cursor != '\0' && *cursor != '/' && *cursor != '?' && *cursor != '#')
     {
         if (isspace((unsigned char)*cursor))
         {
-            SetError(
-                error,
-                errorCapacity,
-                "URL hostname cannot contain spaces."
-            );
+            SetError(error, errorCapacity, "URL hostname cannot contain spaces.");
 
             return false;
         }
@@ -133,8 +92,7 @@ bool Request_ValidateURL(
     }
 
     // Basic prototype validation only.
-    // libcurl will perform full URL parsing
-    // when HTTP networking is introduced.
+    // libcurl performs full URL parsing when the request is sent.
     SetError(error, errorCapacity, "");
 
     return true;
@@ -144,40 +102,23 @@ bool Request_SendMock(RequestState *request)
 {
     char error[REQUEST_MESSAGE_CAPACITY];
 
-    if (!Request_ValidateURL(
-        request->url,
-        error,
-        sizeof(error)
-    ))
+    if (!Request_ValidateURL(request->url, error, sizeof(error)))
     {
         request->status = REQUEST_ERROR;
 
-        snprintf(
-            request->message,
-            sizeof(request->message),
-            "%s",
-            error
-        );
+        snprintf(request->message, sizeof(request->message), "%s", error);
 
         return false;
     }
 
     request->status = REQUEST_VALIDATED;
 
-    snprintf(
-        request->message,
-        sizeof(request->message),
-        "Request validated (simulation only)."
-    );
+    snprintf(request->message, sizeof(request->message), "Request validated (simulation only).");
 
     return true;
 }
 
-const char *Request_MethodName(
-    HttpMethod method
-)
+const char *Request_MethodName(HttpMethod method)
 {
-    return method == HTTP_METHOD_POST
-        ? "POST"
-        : "GET";
+    return method == HTTP_METHOD_POST ? "POST" : "GET";
 }

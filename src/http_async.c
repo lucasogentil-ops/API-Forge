@@ -8,12 +8,29 @@
 struct HttpAsyncJob
 {
     HANDLE thread;
+    volatile LONG cancelled;
     HttpMethod method;
     char *url;
     char *body;
+    char *headers;
     HttpResponse response;
     bool success;
 };
+
+/* Only call before a thread starts or after it has finished. The worker
+ * reads these strings, so cancelling alone is not enough to free them. */
+static void FreeFinishedJob(HttpAsyncJob *job)
+{
+    if (job->thread != NULL)
+    {
+        CloseHandle(job->thread);
+    }
+    HttpClient_FreeResponse(&job->response);
+    free(job->headers);
+    free(job->body);
+    free(job->url);
+    free(job);
+}
 
 static char *CopyString(const char *source)
 {
@@ -33,32 +50,40 @@ static char *CopyString(const char *source)
     return copy;
 }
 
+static int IsCancelled(void *context)
+{
+    HttpAsyncJob *job = context;
+    return InterlockedCompareExchange(&job->cancelled, 0, 0) != 0;
+}
+
+void HttpAsync_Cancel(HttpAsyncJob *job)
+{
+    if (job != NULL)
+    {
+        InterlockedExchange(&job->cancelled, 1);
+    }
+}
+
 static DWORD WINAPI WorkerThread(LPVOID argument)
 {
     HttpAsyncJob *job = argument;
 
-    HttpRequest request = {
-        .method = job->method,
-        .url = job->url,
-        .body = job->body,
-        .content_type = job->method == HTTP_METHOD_POST
-            ? "application/json"
-            : NULL
-    };
+    HttpRequest request = {.method = job->method,
+                           .url = job->url,
+                           .body = job->body,
+                           .content_type =
+                               job->method == HTTP_METHOD_POST ? "application/json" : NULL,
+                           .headers = job->headers,
+                           .should_cancel = IsCancelled,
+                           .cancel_context = job};
 
-    job->success = HttpClient_Send(
-        &request,
-        &job->response
-    ) != 0;
+    job->success = HttpClient_Send(&request, &job->response) != 0;
 
     return 0;
 }
 
-static HttpAsyncJob *StartRequest(
-    HttpMethod method,
-    const char *url,
-    const char *body
-)
+HttpAsyncJob *HttpAsync_StartWithHeaders(HttpMethod method, const char *url, const char *body,
+                                         const char *headers)
 {
     if (url == NULL)
     {
@@ -98,17 +123,20 @@ static HttpAsyncJob *StartRequest(
         }
     }
 
-    job->thread = CreateThread(
-        NULL,
-        0,
-        WorkerThread,
-        job,
-        0,
-        NULL
-    );
+    job->headers = CopyString(headers ? headers : "");
+    if (job->headers == NULL)
+    {
+        free(job->body);
+        free(job->url);
+        free(job);
+        return NULL;
+    }
+
+    job->thread = CreateThread(NULL, 0, WorkerThread, job, 0, NULL);
 
     if (job->thread == NULL)
     {
+        free(job->headers);
         free(job->body);
         free(job->url);
         free(job);
@@ -120,40 +148,22 @@ static HttpAsyncJob *StartRequest(
 
 HttpAsyncJob *HttpAsync_StartGet(const char *url)
 {
-    return StartRequest(
-        HTTP_METHOD_GET,
-        url,
-        NULL
-    );
+    return HttpAsync_StartWithHeaders(HTTP_METHOD_GET, url, NULL, NULL);
 }
 
-HttpAsyncJob *HttpAsync_StartPost(
-    const char *url,
-    const char *json_body
-)
+HttpAsyncJob *HttpAsync_StartPost(const char *url, const char *json_body)
 {
-    return StartRequest(
-        HTTP_METHOD_POST,
-        url,
-        json_body
-    );
+    return HttpAsync_StartWithHeaders(HTTP_METHOD_POST, url, json_body, NULL);
 }
 
-bool HttpAsync_TakeResult(
-    HttpAsyncJob *job,
-    HttpResponse *response,
-    bool *success
-)
+bool HttpAsync_TakeResult(HttpAsyncJob *job, HttpResponse *response, bool *success)
 {
     if (job == NULL || response == NULL || success == NULL)
     {
         return false;
     }
 
-    DWORD result = WaitForSingleObject(
-        job->thread,
-        0
-    );
+    DWORD result = WaitForSingleObject(job->thread, 0);
 
     if (result != WAIT_OBJECT_0)
     {
@@ -163,13 +173,10 @@ bool HttpAsync_TakeResult(
     *response = job->response;
     *success = job->success;
 
+    /* Ownership moved to the caller; FreeFinishedJob must not free it. */
     memset(&job->response, 0, sizeof(job->response));
 
-    CloseHandle(job->thread);
-
-    free(job->body);
-    free(job->url);
-    free(job);
+    FreeFinishedJob(job);
 
     return true;
 }
@@ -181,13 +188,8 @@ void HttpAsync_Dispose(HttpAsyncJob *job)
         return;
     }
 
+    HttpAsync_Cancel(job);
     WaitForSingleObject(job->thread, INFINITE);
 
-    CloseHandle(job->thread);
-
-    HttpClient_FreeResponse(&job->response);
-
-    free(job->body);
-    free(job->url);
-    free(job);
+    FreeFinishedJob(job);
 }

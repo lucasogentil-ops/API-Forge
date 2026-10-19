@@ -12,9 +12,7 @@ void App_Init(AppState *app)
     app->screenHeight = APP_HEIGHT;
     app->elapsedTime = 0.0f;
 
-    app->backgroundColor = (Color){
-        15, 23, 42, 255
-    };
+    app->backgroundColor = (Color){15, 23, 42, 255};
 
     // Initialize libcurl before starting HTTP requests.
     if (!HttpClient_Init())
@@ -25,21 +23,14 @@ void App_Init(AppState *app)
     // Configure the window before initialization.
     SetConfigFlags(FLAG_WINDOW_RESIZABLE);
 
-    InitWindow(
-        APP_WIDTH,
-        APP_HEIGHT,
-        APP_TITLE
-    );
+    InitWindow(APP_WIDTH, APP_HEIGHT, APP_TITLE);
 
     if (!Fonts_Load())
     {
         TraceLog(LOG_WARNING, "Custom fonts unavailable.");
     }
 
-    SetWindowMinSize(
-        APP_MIN_WIDTH,
-        APP_MIN_HEIGHT
-    );
+    SetWindowMinSize(APP_MIN_WIDTH, APP_MIN_HEIGHT);
 
     SetTargetFPS(60);
 
@@ -60,10 +51,7 @@ void App_Draw(const AppState *app)
 {
     BeginDrawing();
 
-    UI_DrawWorkspace(
-        app->screenWidth,
-        app->screenHeight
-    );
+    UI_DrawWorkspace(app->screenWidth, app->screenHeight);
 
     EndDrawing();
 }

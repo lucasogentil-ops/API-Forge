@@ -16,6 +16,7 @@ typedef enum
     REQUEST_ERROR,
     REQUEST_VALIDATED,
     REQUEST_LOADING,
+    REQUEST_CANCELLED,
     REQUEST_COMPLETED
 } RequestStatus;
 
@@ -30,26 +31,14 @@ typedef struct
 
 void Request_Init(RequestState *request);
 
-void Request_SetMethod(
-    RequestState *request,
-    HttpMethod method
-);
+void Request_SetMethod(RequestState *request, HttpMethod method);
 
-void Request_SetURL(
-    RequestState *request,
-    const char *url
-);
+void Request_SetURL(RequestState *request, const char *url);
 
-bool Request_ValidateURL(
-    const char *url,
-    char *error,
-    size_t errorCapacity
-);
+bool Request_ValidateURL(const char *url, char *error, size_t errorCapacity);
 
 bool Request_SendMock(RequestState *request);
 
-const char *Request_MethodName(
-    HttpMethod method
-);
+const char *Request_MethodName(HttpMethod method);
 
 #endif
