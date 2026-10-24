@@ -17,3 +17,8 @@ cmake-build-*/
 *.tmp
 *.log
 /build-ninja/
+
+# Local collection exports and backups
+api-forge-collections*.json
+api-forge-collections*.json.backup
+api-forge-requests.dat.backup*

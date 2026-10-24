@@ -116,6 +116,36 @@ if(BUILD_TESTING)
                 $<TARGET_FILE:tab-requests-test>)
     set_tests_properties(tab-requests PROPERTIES TIMEOUT 45)
 endif()
+    # AF-030: Collection JSON export/import tests
+    add_executable(collection-import-export-test
+        tests/collection_import_export.c
+        src/requests/request_store.c
+    )
+
+    target_include_directories(collection-import-export-test PRIVATE
+        ${API_FORGE_INCLUDE_DIRS}
+    )
+
+    target_link_libraries(collection-import-export-test PRIVATE
+        cjson
+    )
+
+    if(CMAKE_C_COMPILER_ID STREQUAL "GNU")
+        target_compile_options(collection-import-export-test PRIVATE
+            -Wall
+            -Wextra
+            -Wpedantic
+        )
+    endif()
+
+    add_test(NAME collection-import-export
+        COMMAND $<TARGET_FILE:collection-import-export-test>
+    )
+
+    set_tests_properties(collection-import-export PROPERTIES
+        TIMEOUT 15
+        WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}"
+    )
 
 # Copy fonts so the app can also be launched from the build directory.
 add_custom_command(TARGET api-forge POST_BUILD

@@ -62,6 +62,18 @@ static int contextAction = 0;
 static int actionKind = 0, actionIndex = -1;
 static UITextInput renameInput;
 static char uiNotice[160];
+/* AF-030: High-visibility export/import notification. */
+static char transferNotice[192];
+static bool transferNoticeSuccess = false;
+static double transferNoticeUntil = 0.0;
+
+static void ShowTransferNotice(bool success, const char *message)
+{
+    transferNoticeSuccess = success;
+    snprintf(transferNotice, sizeof(transferNotice), "%s", message);
+    transferNoticeUntil = GetTime() + 5.0;
+}
+
 static char effectiveUrl[4096];
 
 
@@ -454,7 +466,7 @@ static void StartContextAction(int action)
 static void DrawSidebar(int height)
 {
     const int left = 12, wide = 214;
-    const int listTop = 350;
+    const int listTop = 425;
     const int listBottom = height - 84;
     DrawRectangle(0, 65, 240, height - 95, theme.surface);
     DrawSemiboldText("WORKSPACE", 15, 78, 14, theme.muted);
@@ -498,6 +510,34 @@ static void DrawSidebar(int height)
     if (Clicked(make) && contextAction == 0)
         snprintf(uiNotice, sizeof(uiNotice), "%s", Store_AddCollection(collectionName.text)
                  ? "Collection created" : "Collection name invalid/full");
+
+    /* AF-030: portable JSON backup in the current working directory. */
+    Rectangle exportButton = {left, 340, 103, 30};
+    Rectangle importButton = {left + 111, 340, 103, 30};
+    bool exportHover = CheckCollisionPointRec(GetMousePosition(), exportButton);
+    bool importHover = CheckCollisionPointRec(GetMousePosition(), importButton);
+    DrawRectangleRounded(exportButton, 0.2f, 6, exportHover ? theme.accent : theme.input);
+    DrawRectangleRounded(importButton, 0.2f, 6, importHover ? theme.accent : theme.input);
+    DrawSemiboldText("Export JSON", left + 9, 348, 12, theme.text);
+    DrawSemiboldText("Import JSON", left + 120, 348, 12, theme.text);
+    if (exportHover || importHover) SetMouseCursor(MOUSE_CURSOR_POINTING_HAND);
+    if (contextAction == 0 && contextKind == 0 && Clicked(exportButton)) {
+        bool exported = Store_ExportJSON("api-forge-collections.json") != 0;
+        ShowTransferNotice(exported,
+                           exported ? "Collections saved to api-forge-collections.json"
+                                    : "Could not export collections. Check file permissions.");
+    }
+    if (contextAction == 0 && contextKind == 0 && Clicked(importButton)) {
+        int imported = Store_ImportJSON("api-forge-collections.json");
+        if (imported) {
+            selectedCollection = -1;
+            sidebarScroll = 0;
+        }
+        ShowTransferNotice(imported != 0,
+                           imported ? "Collections imported successfully."
+                                    : "Import failed: file missing, invalid, or storage full.");
+    }
+    DrawRegularText("File: api-forge-collections.json", left, 382, 10, theme.muted);
 
     if (listBottom > listTop) {
         int visibleSaved = 0;
@@ -1085,6 +1125,51 @@ DrawLine(
     DrawLines(bodyText, innerX, lineY, lineHeight, theme.text);
     EndScissorMode();
 }
+/* Draw above the workspace so the message cannot be hidden by other panels. */
+static void DrawTransferNotice(int width, int height)
+{
+    if (transferNoticeUntil <= GetTime() || width < 500 || height < 210)
+        return;
+
+    const float panelWidth = width >= 760 ? 420.0f : (float)(width - 40);
+    const Rectangle panel = {(float)width - panelWidth - 20.0f, 76.0f,
+                             panelWidth, 90.0f};
+    const Color background = transferNoticeSuccess
+                                 ? (Color){17, 67, 48, 255}
+                                 : (Color){91, 31, 43, 255};
+    const Color accent = transferNoticeSuccess
+                             ? (Color){74, 222, 128, 255}
+                             : (Color){248, 113, 113, 255};
+
+    DrawRectangleRounded(panel, 0.16f, 8, background);
+    DrawRectangleRoundedLinesEx(panel, 0.16f, 8, 2.0f, accent);
+    /* Status symbol: checkmark for success, X for failure. */
+    const int iconX = (int)panel.x + 18;
+    const int iconY = (int)panel.y + 18;
+    DrawCircleLines(iconX + 10, iconY + 10, 11.0f, accent);
+    if (transferNoticeSuccess) {
+        DrawLineEx((Vector2){iconX + 4, iconY + 10},
+                   (Vector2){iconX + 9, iconY + 15}, 2.5f, accent);
+        DrawLineEx((Vector2){iconX + 9, iconY + 15},
+                   (Vector2){iconX + 17, iconY + 5}, 2.5f, accent);
+    } else {
+        DrawLineEx((Vector2){iconX + 5, iconY + 5},
+                   (Vector2){iconX + 15, iconY + 15}, 2.5f, accent);
+        DrawLineEx((Vector2){iconX + 15, iconY + 5},
+                   (Vector2){iconX + 5, iconY + 15}, 2.5f, accent);
+    }
+
+    DrawSemiboldText(transferNoticeSuccess ? "JSON Operation Successful"
+                                           : "JSON Operation Failed",
+                     (int)panel.x + 51, (int)panel.y + 13, 19, accent);
+    /* Clip lengthy details to the notification rather than spilling out. */
+    BeginScissorMode((int)panel.x + 17, (int)panel.y + 47,
+                     (int)panel.width - 34, 30);
+    DrawRegularText(transferNotice, (int)panel.x + 18,
+                    (int)panel.y + 50, 14, theme.text);
+    EndScissorMode();
+}
+
 static void DrawStatusBar(int width, int height)
 {
     RequestTab *tab = GetActiveTab();
@@ -1131,6 +1216,7 @@ void UI_DrawWorkspace(int width, int height)
     DrawBodyEditor(width);
     DrawResponseViewer(width, height);
     DrawStatusBar(width, height);
+    DrawTransferNotice(width, height);
 }
 
 void UI_Shutdown(void)

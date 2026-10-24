@@ -24,4 +24,7 @@ int Store_DeleteCollection(int index);
 int Store_RenameRequest(int index, const char *name);
 int Store_DeleteRequest(int index);
 void Store_AddHistory(HttpMethod method, const char *url, long status);
+/* Portable JSON backup. Import merges, skips identical entries and is transactional in memory. */
+int Store_ExportJSON(const char *path);
+int Store_ImportJSON(const char *path);
 #endif
