@@ -11,6 +11,10 @@ typedef struct HttpAsyncJob HttpAsyncJob;
 HttpAsyncJob *HttpAsync_StartWithHeaders(HttpMethod method, const char *url, const char *body,
                                          const char *headers);
 
+/* Start an asynchronous request with a per-request timeout in milliseconds. */
+HttpAsyncJob *HttpAsync_StartWithTimeout(HttpMethod method, const char *url, const char *body,
+                                        const char *headers, long timeout_ms);
+
 /* Starts a GET request on a background thread. */
 HttpAsyncJob *HttpAsync_StartGet(const char *url);
 

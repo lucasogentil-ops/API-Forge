@@ -9,6 +9,7 @@ struct HttpAsyncJob
 {
     HANDLE thread;
     volatile LONG cancelled;
+    long timeout_ms;
     HttpMethod method;
     char *url;
     char *body;
@@ -74,6 +75,7 @@ static DWORD WINAPI WorkerThread(LPVOID argument)
                            .content_type =
                                (job->method == HTTP_METHOD_POST || job->method == HTTP_METHOD_PUT || job->method == HTTP_METHOD_PATCH) ? "application/json" : NULL,
                            .headers = job->headers,
+                           .timeout_ms = job->timeout_ms,
                            .should_cancel = IsCancelled,
                            .cancel_context = job};
 
@@ -82,8 +84,8 @@ static DWORD WINAPI WorkerThread(LPVOID argument)
     return 0;
 }
 
-HttpAsyncJob *HttpAsync_StartWithHeaders(HttpMethod method, const char *url, const char *body,
-                                         const char *headers)
+HttpAsyncJob *HttpAsync_StartWithTimeout(HttpMethod method, const char *url, const char *body,
+                                         const char *headers, long timeout_ms)
 {
     if (url == NULL)
     {
@@ -103,6 +105,7 @@ HttpAsyncJob *HttpAsync_StartWithHeaders(HttpMethod method, const char *url, con
     }
 
     job->method = method;
+    job->timeout_ms = timeout_ms > 0 ? timeout_ms : 30000L;
     job->url = CopyString(url);
 
     if (job->url == NULL)
@@ -144,6 +147,12 @@ HttpAsyncJob *HttpAsync_StartWithHeaders(HttpMethod method, const char *url, con
     }
 
     return job;
+}
+
+HttpAsyncJob *HttpAsync_StartWithHeaders(HttpMethod method, const char *url, const char *body,
+                                         const char *headers)
+{
+    return HttpAsync_StartWithTimeout(method, url, body, headers, 30000L);
 }
 
 HttpAsyncJob *HttpAsync_StartGet(const char *url)

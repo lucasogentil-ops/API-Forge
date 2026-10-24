@@ -43,6 +43,7 @@ typedef struct
     unsigned generation;
     HttpResponse response;
     char *formattedResponse;
+    long timeout_ms; /* AF-029: per-tab timeout */
     double copiedUntil;
 } RequestTab;
 
@@ -173,8 +174,8 @@ static void StartRequest(RequestTab *tab)
         snprintf(tab->request.message, sizeof(tab->request.message), "%s", error);
         return;
     }
-    item->job = HttpAsync_StartWithHeaders(tab->request.method, effectiveUrl, tab->body.text,
-                                           tab->headers.text);
+    item->job = HttpAsync_StartWithTimeout(tab->request.method, effectiveUrl, tab->body.text,
+                                          tab->headers.text, tab->timeout_ms);
     if (item->job == NULL)
     {
         free(item);
@@ -213,6 +214,7 @@ static void DrawMonospaceText(const char *s, int x, int y, float size, Color c)
 static void InitializeTab(RequestTab *tab)
 {
     memset(tab, 0, sizeof(*tab));
+    tab->timeout_ms = 30000L;
     UI_TextInputInit(&tab->url);
     BodyEditor_Init(&tab->body);
     BodyEditor_Init(&tab->headers);
@@ -724,11 +726,34 @@ static void SendEditedRequest(RequestTab *tab)
     StartRequest(tab);
 }
 
+/* AF-029: Compact timeout selector in the request editor heading row. */
+static void DrawTimeoutSelector(RequestTab *tab, int x, int y)
+{
+    static const long values[] = {5000L, 10000L, 30000L, 60000L};
+    static const char *labels[] = {"5s", "10s", "30s", "60s"};
+    DrawRegularText("Timeout", x, y + 7, 14, theme.muted);
+    for (int i = 0; i < 4; ++i)
+    {
+        Rectangle button = {(float)(x + 80 + i * 57), (float)y, 52.0f, 30.0f};
+        bool selected = tab->timeout_ms == values[i];
+        bool hovered = CheckCollisionPointRec(GetMousePosition(), button);
+        Color background = selected ? theme.accent : hovered ? theme.input : theme.surface;
+        DrawRectangleRounded(button, 0.25f, 8, background);
+        DrawRectangleRoundedLinesEx(button, 0.25f, 8, 1.0f,
+                                    selected ? theme.accent : theme.border);
+        DrawSemiboldText(labels[i], (int)button.x + 14, (int)button.y + 6, 14, theme.text);
+        if (hovered) SetMouseCursor(MOUSE_CURSOR_POINTING_HAND);
+        if (Clicked(button)) tab->timeout_ms = values[i];
+    }
+}
+
 static void DrawRequestEditor(int width)
 {
     RequestTab *tab = GetActiveTab();
     const int x = 270, contentWidth = width - 300;
     DrawSemiboldText("Request Editor", x, 119, 19, theme.text);
+    /* Keep controls from overlapping the title in narrower windows. */
+    if (width >= 850) DrawTimeoutSelector(tab, x + 230, 115);
     Rectangle method = {(float)x, 154, 100, 44};
     Rectangle url = {(float)(x + 110), 154, (float)(contentWidth - 250), 44};
     Rectangle send = {(float)(width - 170), 154, 140, 44};
