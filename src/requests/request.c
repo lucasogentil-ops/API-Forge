@@ -120,5 +120,5 @@ bool Request_SendMock(RequestState *request)
 
 const char *Request_MethodName(HttpMethod method)
 {
-    return method == HTTP_METHOD_POST ? "POST" : "GET";
+    switch (method) { case HTTP_METHOD_GET: return "GET"; case HTTP_METHOD_POST: return "POST"; case HTTP_METHOD_PUT: return "PUT"; case HTTP_METHOD_PATCH: return "PATCH"; case HTTP_METHOD_DELETE: return "DELETE"; default: return "GET"; }
 }

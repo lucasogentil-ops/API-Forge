@@ -1,6 +1,6 @@
 /* Include the workspace implementation to exercise its real tab lifecycle
  * without opening a window. No drawing or input functions are called. */
-#include "../src/ui.c"
+#include "../src/ui/ui.c"
 #define WIN32_LEAN_AND_MEAN
 #define NOGDI
 #define NOUSER

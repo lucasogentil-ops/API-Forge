@@ -1,6 +1,18 @@
-
 build/
 .vscode/
 *.exe
 *.o
 *.obj
+
+# Local API Forge saved requests (may contain sensitive headers)
+api-forge-requests.dat
+
+# Local request backups
+api-forge-requests-backup.dat*
+
+# Additional CMake build folders
+cmake-build-*/
+
+# Temporary files
+*.tmp
+*.log

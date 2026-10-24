@@ -9,26 +9,38 @@ set(CMAKE_C_EXTENSIONS OFF)
 
 find_package(raylib CONFIG REQUIRED)
 find_package(CURL REQUIRED)
+set(API_FORGE_INCLUDE_DIRS
+    "${CMAKE_CURRENT_SOURCE_DIR}/src"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/ui"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/network"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/requests"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/editors"
+)
+
 
 add_executable(api-forge
     src/main.c
     src/app.c
     src/app.h
-    src/ui.c
-    src/ui.h
-    src/ui_controls.c
-    src/fonts.c
-    src/fonts.h
-    src/request.c
-    src/request.h
-    src/body_editor.c
-    src/body_editor.h
-    src/http_client.c
-    src/http_client.h
-    src/http_async.c
-    src/http_async.h
-    src/http_status.c
+    src/ui/ui.c
+    src/ui/ui.h
+    src/ui/ui_controls.c
+    src/ui/fonts.c
+    src/ui/fonts.h
+    src/requests/request.c
+    src/requests/request.h
+    src/editors/body_editor.c
+    src/editors/body_editor.h
+    src/network/http_client.c
+    src/network/http_client.h
+    src/network/http_async.c
+    src/network/http_async.h
+    src/network/http_status.c
+    src/requests/request_store.c
+    src/requests/query_params.c
 )
+
+target_include_directories(api-forge PRIVATE ${API_FORGE_INCLUDE_DIRS})
 
 target_link_libraries(api-forge PRIVATE
     raylib
@@ -46,8 +58,8 @@ endif()
 include(CTest)
 if(BUILD_TESTING)
     find_package(Python3 COMPONENTS Interpreter REQUIRED)
-    add_executable(response-headers-test tests/response_headers.c src/http_client.c)
-    target_include_directories(response-headers-test PRIVATE src)
+    add_executable(response-headers-test tests/response_headers.c src/network/http_client.c)
+    target_include_directories(response-headers-test PRIVATE ${API_FORGE_INCLUDE_DIRS})
     target_link_libraries(response-headers-test PRIVATE CURL::libcurl)
     if(CMAKE_C_COMPILER_ID STREQUAL "GNU")
         target_compile_options(response-headers-test PRIVATE -Wall -Wextra -Wpedantic)
@@ -56,8 +68,8 @@ if(BUILD_TESTING)
         COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_response_headers.py"
                 $<TARGET_FILE:response-headers-test>)
     set_tests_properties(response-headers PROPERTIES TIMEOUT 30)
-    add_executable(request-headers-test tests/request_headers.c src/http_client.c src/http_async.c)
-    target_include_directories(request-headers-test PRIVATE src)
+    add_executable(request-headers-test tests/request_headers.c src/network/http_client.c src/network/http_async.c)
+    target_include_directories(request-headers-test PRIVATE ${API_FORGE_INCLUDE_DIRS})
     target_link_libraries(request-headers-test PRIVATE CURL::libcurl)
     if(CMAKE_C_COMPILER_ID STREQUAL "GNU")
         target_compile_options(request-headers-test PRIVATE -Wall -Wextra -Wpedantic)
@@ -66,8 +78,8 @@ if(BUILD_TESTING)
         COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_response_headers.py"
                 $<TARGET_FILE:request-headers-test> custom)
     set_tests_properties(request-headers PROPERTIES TIMEOUT 30)
-    add_executable(network-errors-test tests/network_errors.c src/http_client.c src/http_async.c)
-    target_include_directories(network-errors-test PRIVATE src)
+    add_executable(network-errors-test tests/network_errors.c src/network/http_client.c src/network/http_async.c)
+    target_include_directories(network-errors-test PRIVATE ${API_FORGE_INCLUDE_DIRS})
     target_link_libraries(network-errors-test PRIVATE CURL::libcurl)
     if(CMAKE_C_COMPILER_ID STREQUAL "GNU")
         target_compile_options(network-errors-test PRIVATE -Wall -Wextra -Wpedantic)
@@ -77,9 +89,17 @@ if(BUILD_TESTING)
                 $<TARGET_FILE:network-errors-test>)
     set_tests_properties(network-errors PROPERTIES TIMEOUT 45)
     add_executable(tab-requests-test
-        tests/tab_requests.c src/ui_controls.c src/fonts.c src/request.c
-        src/body_editor.c src/http_client.c src/http_async.c src/http_status.c)
-    target_include_directories(tab-requests-test PRIVATE src)
+    tests/tab_requests.c
+    src/ui/ui_controls.c
+    src/ui/fonts.c
+    src/requests/request.c
+    src/editors/body_editor.c
+    src/network/http_client.c
+    src/network/http_async.c
+    src/network/http_status.c
+    src/requests/request_store.c
+    src/requests/query_params.c)
+    target_include_directories(tab-requests-test PRIVATE ${API_FORGE_INCLUDE_DIRS})
     target_link_libraries(tab-requests-test PRIVATE raylib CURL::libcurl)
     if(CMAKE_C_COMPILER_ID STREQUAL "GNU")
         target_compile_options(tab-requests-test PRIVATE -Wall -Wextra -Wpedantic)
@@ -89,3 +109,39 @@ if(BUILD_TESTING)
                 $<TARGET_FILE:tab-requests-test>)
     set_tests_properties(tab-requests PROPERTIES TIMEOUT 45)
 endif()
+
+# Embed the API Forge icon in the Windows executable.
+if(WIN32)
+    enable_language(RC)
+
+    configure_file(
+        "${CMAKE_CURRENT_SOURCE_DIR}/cmake/api_forge.rc.in"
+        "${CMAKE_CURRENT_BINARY_DIR}/api_forge.rc"
+        @ONLY
+    )
+
+    target_sources(api-forge PRIVATE
+        "${CMAKE_CURRENT_BINARY_DIR}/api_forge.rc"
+    )
+endif()
+
+# Copy the runtime logo beside the executable.
+add_custom_command(TARGET api-forge POST_BUILD
+    COMMAND "${CMAKE_COMMAND}" -E make_directory
+        "$<TARGET_FILE_DIR:api-forge>/assets"
+
+    COMMAND "${CMAKE_COMMAND}" -E copy_if_different
+        "${CMAKE_CURRENT_SOURCE_DIR}/assets/icons/api_forge.png"
+        "$<TARGET_FILE_DIR:api-forge>/assets/api_forge.png"
+
+    VERBATIM
+)
+
+# Copy fonts so the app can also be launched from the build directory.
+add_custom_command(TARGET api-forge POST_BUILD
+    COMMAND "${CMAKE_COMMAND}" -E make_directory "$<TARGET_FILE_DIR:api-forge>/assets/fonts"
+    COMMAND "${CMAKE_COMMAND}" -E copy_directory
+        "${CMAKE_CURRENT_SOURCE_DIR}/assets/fonts"
+        "$<TARGET_FILE_DIR:api-forge>/assets/fonts"
+    VERBATIM
+)

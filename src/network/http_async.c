@@ -72,7 +72,7 @@ static DWORD WINAPI WorkerThread(LPVOID argument)
                            .url = job->url,
                            .body = job->body,
                            .content_type =
-                               job->method == HTTP_METHOD_POST ? "application/json" : NULL,
+                               (job->method == HTTP_METHOD_POST || job->method == HTTP_METHOD_PUT || job->method == HTTP_METHOD_PATCH) ? "application/json" : NULL,
                            .headers = job->headers,
                            .should_cancel = IsCancelled,
                            .cancel_context = job};
@@ -90,7 +90,7 @@ HttpAsyncJob *HttpAsync_StartWithHeaders(HttpMethod method, const char *url, con
         return NULL;
     }
 
-    if (method == HTTP_METHOD_POST && body == NULL)
+    if ((method == HTTP_METHOD_POST || method == HTTP_METHOD_PUT || method == HTTP_METHOD_PATCH) && body == NULL)
     {
         return NULL;
     }
@@ -111,7 +111,7 @@ HttpAsyncJob *HttpAsync_StartWithHeaders(HttpMethod method, const char *url, con
         return NULL;
     }
 
-    if (method == HTTP_METHOD_POST)
+    if (method == HTTP_METHOD_POST || method == HTTP_METHOD_PUT || method == HTTP_METHOD_PATCH)
     {
         job->body = CopyString(body);
 

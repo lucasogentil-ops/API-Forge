@@ -7,7 +7,10 @@
 typedef enum HttpMethod
 {
     HTTP_METHOD_GET,
-    HTTP_METHOD_POST
+    HTTP_METHOD_POST,
+    HTTP_METHOD_PUT,
+    HTTP_METHOD_PATCH,
+    HTTP_METHOD_DELETE
 } HttpMethod;
 
 typedef enum HttpError

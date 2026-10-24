@@ -350,7 +350,7 @@ static void ConfigureTransfer(CURL *curl, const HttpRequest *request, ResponseBu
 static int ConfigurePost(CURL *curl, const HttpRequest *request, struct curl_slist **headers,
                          int has_content_type, HttpResponse *response)
 {
-    if (request->method == HTTP_METHOD_POST)
+    if (request->method == HTTP_METHOD_POST || request->method == HTTP_METHOD_PUT || request->method == HTTP_METHOD_PATCH)
     {
         const char *body = request->body != NULL ? request->body : "";
 
@@ -382,7 +382,8 @@ static int ConfigurePost(CURL *curl, const HttpRequest *request, struct curl_sli
 
             *headers = next;
         }
-        curl_easy_setopt(curl, CURLOPT_POST, 1L);
+        if (request->method == HTTP_METHOD_POST) curl_easy_setopt(curl, CURLOPT_POST, 1L);
+        else curl_easy_setopt(curl, CURLOPT_CUSTOMREQUEST, request->method == HTTP_METHOD_PUT ? "PUT" : "PATCH");
         curl_easy_setopt(curl, CURLOPT_POSTFIELDS, body);
         curl_easy_setopt(curl, CURLOPT_POSTFIELDSIZE_LARGE, (curl_off_t)strlen(body));
     }
@@ -406,7 +407,7 @@ int HttpClient_Send(const HttpRequest *request, HttpResponse *response)
         return 0;
     }
 
-    if (request->method != HTTP_METHOD_GET && request->method != HTTP_METHOD_POST)
+    if (request->method < HTTP_METHOD_GET || request->method > HTTP_METHOD_DELETE)
     {
         response->error_message = CopyString("Unsupported HTTP method.");
         return 0;
@@ -471,6 +472,7 @@ int HttpClient_Send(const HttpRequest *request, HttpResponse *response)
         return 0;
     }
 
+    if (request->method == HTTP_METHOD_DELETE) curl_easy_setopt(curl, CURLOPT_CUSTOMREQUEST, "DELETE");
     curl_easy_setopt(curl, CURLOPT_HTTPHEADER, headers);
     CURLcode result = curl_easy_perform(curl);
 

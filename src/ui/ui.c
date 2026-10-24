@@ -4,6 +4,8 @@
 #include "body_editor.h"
 #include "http_async.h"
 #include "http_status.h"
+#include "request_store.h"
+#include "query_params.h"
 #include <stdlib.h>
 #include <stdio.h>
 #include <string.h>
@@ -29,6 +31,8 @@ typedef struct
     UITextInput url;
     BodyEditor body;
     BodyEditor headers;
+    BodyEditor params;
+    int editorMode; /* 0 body, 1 headers, 2 params */
     bool editingHeaders;
     RequestState request;
     bool bodyError;
@@ -43,6 +47,19 @@ static RequestTab tabs[MAX_REQUEST_TABS];
 static int tabCount = 0, activeTab = 0, nextTabNumber = 1;
 static bool initialized = false;
 static UIButton methodButton, sendButton;
+static UITextInput saveName, collectionName;
+static int selectedCollection = -1;
+static int sidebarScroll = 0;
+/* Context menu: 1 collection, 2 saved request. */
+static int contextKind = 0, contextIndex = -1;
+static int contextX = 12, contextY = 350;
+/* Modal action: 1 rename, 2 confirm delete. */
+static int contextAction = 0;
+static int actionKind = 0, actionIndex = -1;
+static UITextInput renameInput;
+static char uiNotice[160];
+static char effectiveUrl[4096];
+static Texture2D appLogo = {0};
 
 typedef struct PendingRequest
 {
@@ -89,6 +106,7 @@ static void PollRequests(void)
             if (tab->number == item->tabNumber && tab->generation == item->generation &&
                 tab->request.status == REQUEST_LOADING)
             {
+                Store_AddHistory(tab->request.method, tab->request.url, success ? response.status_code : 0);
                 /* Move ownership into the tab; the local copy must not free it. */
                 tab->response = response;
                 memset(&response, 0, sizeof(response));
@@ -125,7 +143,8 @@ static void StartRequest(RequestTab *tab)
         return;
     }
     char error[REQUEST_MESSAGE_CAPACITY];
-    if (!Request_ValidateURL(tab->request.url, error, sizeof(error)))
+    if (!Params_BuildURL(tab->request.url, tab->params.text, effectiveUrl, sizeof(effectiveUrl))) { tab->request.status = REQUEST_ERROR; snprintf(tab->request.message,sizeof(tab->request.message),"Query parameters exceed URL limit."); return; }
+    if (!Request_ValidateURL(effectiveUrl, error, sizeof(error)))
     {
         tab->request.status = REQUEST_ERROR;
         snprintf(tab->request.message, sizeof(tab->request.message), "%s", error);
@@ -145,7 +164,7 @@ static void StartRequest(RequestTab *tab)
         snprintf(tab->request.message, sizeof(tab->request.message), "%s", error);
         return;
     }
-    item->job = HttpAsync_StartWithHeaders(tab->request.method, tab->request.url, tab->body.text,
+    item->job = HttpAsync_StartWithHeaders(tab->request.method, effectiveUrl, tab->body.text,
                                            tab->headers.text);
     if (item->job == NULL)
     {
@@ -188,6 +207,8 @@ static void InitializeTab(RequestTab *tab)
     UI_TextInputInit(&tab->url);
     BodyEditor_Init(&tab->body);
     BodyEditor_Init(&tab->headers);
+    BodyEditor_Init(&tab->params);
+    tab->params.placeholder = "page=2\nsearch=hello world";
     tab->headers.placeholder = "Accept: application/json";
     Request_Init(&tab->request);
     tab->number = nextTabNumber++;
@@ -197,6 +218,30 @@ static void Initialize(void)
     UI_ButtonInit(&methodButton, "GET", theme.input, theme.success);
     UI_ButtonInit(&sendButton, "Send", theme.accent, theme.text);
     InitializeTab(&tabs[0]);
+    UI_TextInputInit(&saveName); UI_TextInputInit(&collectionName); UI_TextInputInit(&renameInput); Store_Load();
+   // Load the API Forge logo relative to the executable.
+const char *logoPath = TextFormat(
+    "%sassets/api_forge.png",
+    GetApplicationDirectory()
+);
+
+if (FileExists(logoPath))
+{
+    appLogo = LoadTexture(logoPath);
+
+    if (appLogo.id != 0)
+    {
+        TraceLog(LOG_INFO, "API Forge header logo loaded successfully.");
+    }
+    else
+    {
+        TraceLog(LOG_WARNING, "Failed to load API Forge header logo.");
+    }
+}
+else
+{
+    TraceLog(LOG_WARNING, "API Forge header logo not found: %s", logoPath);
+}
     tabCount = 1;
     initialized = true;
 }
@@ -229,6 +274,7 @@ static void UnfocusTabEditors(RequestTab *tab)
     tab->url.focused = false;
     tab->body.focused = false;
     tab->headers.focused = false;
+    tab->params.focused = false;
 }
 
 static void SwitchTab(int index)
@@ -289,28 +335,326 @@ static bool Clicked(Rectangle r)
 static void DrawHeader(int width)
 {
     DrawRectangle(0, 0, width, 65, theme.surface);
-    DrawSemiboldText("API FORGE", 24, 18, 26, theme.text);
-    DrawRegularText("Desktop API Testing Platform", 225, 25, 16, theme.muted);
+    if (appLogo.id != 0)
+        DrawTexturePro(appLogo, (Rectangle){0, 0, (float)appLogo.width, (float)appLogo.height},
+                       (Rectangle){20, 13, 40, 40}, (Vector2){0, 0}, 0, WHITE);
+    DrawSemiboldText("API FORGE", 70, 18, 26, theme.text);
+    DrawRegularText("Desktop API Testing Platform", 265, 25, 16, theme.muted);
     DrawRegularText("v1.0", width - 75, 24, 16, theme.muted);
     DrawLine(0, 64, width, 64, theme.border);
 }
+static void LoadStored(const StoredRequest *saved) {
+    if (!saved) return;
+    if (tabCount < MAX_REQUEST_TABS) AddTab();
+    RequestTab *tab=GetActiveTab(); ClearResult(tab);
+    Request_SetMethod(&tab->request,saved->method);
+    Request_SetURL(&tab->request,saved->url);
+    snprintf(tab->url.text,sizeof(tab->url.text),"%s",saved->url);
+    tab->url.length=(int)strlen(tab->url.text);tab->url.cursor=tab->url.length;
+    BodyEditor *eds[]={&tab->body,&tab->headers,&tab->params};
+    const char *texts[]={saved->body,saved->headers,saved->params};
+    for(int i=0;i<3;i++){snprintf(eds[i]->text,sizeof(eds[i]->text),"%s",texts[i]);eds[i]->length=(int)strlen(eds[i]->text);eds[i]->cursor=eds[i]->length;eds[i]->anchor=eds[i]->cursor;}
+}
+/* Small native vector icons. No font glyphs or external image assets needed. */
+typedef enum { ICON_PLUS, ICON_SAVE, ICON_FOLDER, ICON_FILE, ICON_CLOCK,
+               ICON_PENCIL, ICON_TRASH, ICON_SEND, ICON_CLOSE, ICON_CHECK } ForgeIcon;
+
+static void ForgeDrawIcon(ForgeIcon kind, int x, int y, Color c)
+{
+    float a = (float)x, b = (float)y;
+    switch (kind) {
+    case ICON_PLUS:
+        DrawLineEx((Vector2){a+7,b+2},(Vector2){a+7,b+12},2,c);
+        DrawLineEx((Vector2){a+2,b+7},(Vector2){a+12,b+7},2,c);
+        break;
+    case ICON_SAVE:
+        DrawRectangleLinesEx((Rectangle){a+1,b+1,13,13},1.5f,c);
+        DrawRectangleRec((Rectangle){a+4,b+1,7,5},c);
+        DrawRectangleLinesEx((Rectangle){a+4,b+9,7,5},1,c);
+        break;
+    case ICON_FOLDER:
+        DrawLineEx((Vector2){a+1,b+4},(Vector2){a+5,b+4},1.6f,c);
+        DrawLineEx((Vector2){a+5,b+4},(Vector2){a+7,b+6},1.6f,c);
+        DrawRectangleLinesEx((Rectangle){a+1,b+6,13,8},1.5f,c);
+        break;
+    case ICON_FILE:
+        DrawRectangleLinesEx((Rectangle){a+2,b+1,10,13},1.5f,c);
+        DrawLineEx((Vector2){a+4,b+6},(Vector2){a+10,b+6},1,c);
+        DrawLineEx((Vector2){a+4,b+9},(Vector2){a+9,b+9},1,c);
+        break;
+    case ICON_CLOCK:
+        DrawCircleLines(x+7,y+7,6,c);
+        DrawLineEx((Vector2){a+7,b+7},(Vector2){a+7,b+3},1.5f,c);
+        DrawLineEx((Vector2){a+7,b+7},(Vector2){a+10,b+9},1.5f,c);
+        break;
+    case ICON_PENCIL:
+        DrawLineEx((Vector2){a+3,b+11},(Vector2){a+11,b+3},3,c);
+        DrawLineEx((Vector2){a+2,b+13},(Vector2){a+5,b+12},1.5f,c);
+        break;
+    case ICON_TRASH:
+        DrawRectangleLinesEx((Rectangle){a+4,b+5,7,9},1.5f,c);
+        DrawLineEx((Vector2){a+2,b+4},(Vector2){a+13,b+4},1.5f,c);
+        DrawLineEx((Vector2){a+6,b+2},(Vector2){a+9,b+2},1.5f,c);
+        break;
+    case ICON_SEND:
+        DrawLineEx((Vector2){a+1,b+2},(Vector2){a+14,b+7},1.5f,c);
+        DrawLineEx((Vector2){a+14,b+7},(Vector2){a+1,b+13},1.5f,c);
+        DrawLineEx((Vector2){a+1,b+13},(Vector2){a+4,b+8},1.5f,c);
+        DrawLineEx((Vector2){a+4,b+8},(Vector2){a+14,b+7},1.5f,c);
+        break;
+    case ICON_CLOSE:
+        DrawLineEx((Vector2){a+3,b+3},(Vector2){a+11,b+11},1.8f,c);
+        DrawLineEx((Vector2){a+11,b+3},(Vector2){a+3,b+11},1.8f,c);
+        break;
+    case ICON_CHECK:
+        DrawLineEx((Vector2){a+2,b+7},(Vector2){a+6,b+11},2,c);
+        DrawLineEx((Vector2){a+6,b+11},(Vector2){a+13,b+3},2,c);
+        break;
+    }
+}
+
+/* Sidebar rows are clipped to avoid overflowing long request names. */
+static void SidebarRowText(const char *label, int y, Color color, ForgeIcon icon, Color iconColor)
+{
+    char clipped[96];
+    snprintf(clipped, sizeof(clipped), "%s", label);
+    while (clipped[0] && MeasureTextEx(Fonts_Get()->regular, clipped, 13, 1).x > 168)
+        clipped[strlen(clipped) - 1] = '\0';
+    ForgeDrawIcon(icon, 19, y + 5, iconColor);
+    DrawRegularText(clipped, 40, y + 5, 13, color);
+}
+
+static bool SidebarRightClicked(Rectangle r, Rectangle viewport)
+{
+    Vector2 mouse = GetMousePosition();
+    return IsMouseButtonPressed(MOUSE_BUTTON_RIGHT) &&
+           CheckCollisionPointRec(mouse, r) && CheckCollisionPointRec(mouse, viewport);
+}
+
+static void OpenContextMenu(int kind, int index, int height)
+{
+    Vector2 mouse = GetMousePosition();
+    contextKind = kind;
+    contextIndex = index;
+    contextX = (int)mouse.x;
+    if (contextX > 110) contextX = 110;
+    if (contextX < 8) contextX = 8;
+    contextY = (int)mouse.y;
+    if (contextY > height - 120) contextY = height - 120;
+    if (contextY < 70) contextY = 70;
+}
+
+static void StartContextAction(int action)
+{
+    actionKind = contextKind;
+    actionIndex = contextIndex;
+    contextAction = action;
+    contextKind = 0;
+    if (action == 1) {
+        const char *name = actionKind == 1 ? collections[actionIndex] : savedRequests[actionIndex].name;
+        snprintf(renameInput.text, sizeof(renameInput.text), "%s", name);
+        renameInput.length = (int)strlen(renameInput.text);
+        renameInput.cursor = renameInput.length;
+        renameInput.focused = true;
+        saveName.focused = false;
+        collectionName.focused = false;
+    }
+}
+
 static void DrawSidebar(int height)
 {
+    const int left = 12, wide = 214;
+    const int listTop = 350;
+    const int listBottom = height - 84;
     DrawRectangle(0, 65, 240, height - 95, theme.surface);
-    DrawSemiboldText("WORKSPACE", 20, 95, 17, theme.muted);
-    Rectangle add = {15, 140, 210, 42};
-    bool hover = CheckCollisionPointRec(GetMousePosition(), add);
-    DrawRectangleRec(add, hover ? theme.accent : theme.input);
-    DrawRegularText("+ New Request", 28, 150, 17, theme.text);
-    if (Clicked(add))
-    {
-        AddTab();
+    DrawSemiboldText("WORKSPACE", 15, 78, 14, theme.muted);
+
+    Rectangle add = {left, 103, wide, 31};
+    DrawRectangleRec(add, theme.input);
+    ForgeDrawIcon(ICON_PLUS, 21, 111, theme.text);
+    DrawRegularText("New Request", 43, 110, 14, theme.text);
+    if (Clicked(add) && contextAction == 0) AddTab();
+
+    DrawRegularText("SAVE REQUEST", 15, 146, 12, theme.muted);
+    Rectangle nameBounds = {left, 165, wide, 31};
+    if (!contextAction) UI_TextInputUpdate(&saveName, nameBounds);
+    UI_TextInputDraw(&saveName, "My Request");
+    Rectangle save = {left, 203, wide, 30};
+    DrawRectangleRec(save, theme.accent);
+    ForgeDrawIcon(ICON_SAVE, 21, 210, theme.text);
+    DrawRegularText("Save Current Request", 43, 210, 13, theme.text);
+    if (Clicked(save) && contextAction == 0) {
+        RequestTab *tab = GetActiveTab();
+        StoredRequest item = {0};
+        snprintf(item.name, sizeof(item.name), "%.79s", saveName.text[0] ? saveName.text : "Untitled");
+        if (selectedCollection >= 0 && selectedCollection < collectionCount)
+            snprintf(item.collection, sizeof(item.collection), "%s", collections[selectedCollection]);
+        item.method = tab->request.method;
+        snprintf(item.url, sizeof(item.url), "%s", tab->request.url);
+        snprintf(item.body, sizeof(item.body), "%s", tab->body.text);
+        snprintf(item.headers, sizeof(item.headers), "%s", tab->headers.text);
+        snprintf(item.params, sizeof(item.params), "%s", tab->params.text);
+        snprintf(uiNotice, sizeof(uiNotice), "%s", Store_Add(&item) ? "Request saved" : "Save failed or full");
     }
-    DrawLine(15, 205, 225, 205, theme.border);
-    DrawSemiboldText("HISTORY", 20, 230, 17, theme.muted);
-    DrawRegularText("No requests yet", 20, 265, 15, theme.muted);
+
+    DrawRegularText("CREATE COLLECTION", 15, 246, 12, theme.muted);
+    Rectangle collBounds = {left, 264, wide, 31};
+    if (!contextAction) UI_TextInputUpdate(&collectionName, collBounds);
+    UI_TextInputDraw(&collectionName, "Collection name");
+    Rectangle make = {left, 302, wide, 28};
+    DrawRectangleRec(make, theme.input);
+    ForgeDrawIcon(ICON_FOLDER, 21, 308, theme.text);
+    DrawRegularText("Create Collection", 43, 308, 13, theme.text);
+    if (Clicked(make) && contextAction == 0)
+        snprintf(uiNotice, sizeof(uiNotice), "%s", Store_AddCollection(collectionName.text)
+                 ? "Collection created" : "Collection name invalid/full");
+
+    if (listBottom > listTop) {
+        int visibleSaved = 0;
+        for (int i = 0; i < savedCount; i++)
+            if (selectedCollection < 0 ||
+                (selectedCollection < collectionCount &&
+                 strcmp(savedRequests[i].collection, collections[selectedCollection]) == 0))
+                visibleSaved++;
+        int contentHeight = 27 + 28 + collectionCount * 28 + 14 + 25 +
+                            visibleSaved * 28 + 14 + 25 + historyCount * 28 + 14;
+        int maxScroll = contentHeight - (listBottom - listTop);
+        if (maxScroll < 0) maxScroll = 0;
+        Rectangle viewport = {0, (float)listTop, 240, (float)(listBottom - listTop)};
+        if (CheckCollisionPointRec(GetMousePosition(), viewport) && !contextAction && !contextKind)
+            sidebarScroll -= (int)(GetMouseWheelMove() * 36.0f);
+        if (sidebarScroll < 0) sidebarScroll = 0;
+        if (sidebarScroll > maxScroll) sidebarScroll = maxScroll;
+
+        BeginScissorMode(8, listTop, 220, listBottom - listTop);
+        int y = listTop + 4 - sidebarScroll;
+        DrawSemiboldText("COLLECTIONS", 15, y, 13, theme.muted);
+        y += 27;
+        Rectangle all = {left, (float)y, wide, 25};
+        DrawRectangleRec(all, selectedCollection == -1 ? theme.accent : theme.input);
+        SidebarRowText("All saved requests", y, theme.text, ICON_FOLDER, theme.text);
+        if (!contextAction && !contextKind && Clicked(all) && CheckCollisionPointRec(GetMousePosition(), viewport))
+            selectedCollection = -1;
+        y += 28;
+        for (int i = 0; i < collectionCount; i++, y += 28) {
+            Rectangle r = {left, (float)y, wide, 25};
+            DrawRectangleRec(r, selectedCollection == i ? theme.accent : theme.surface);
+            SidebarRowText(collections[i], y, theme.text, ICON_FOLDER, (Color){251,191,36,255});
+            if (!contextAction && SidebarRightClicked(r, viewport)) OpenContextMenu(1, i, height);
+            else if (!contextAction && !contextKind && Clicked(r) && CheckCollisionPointRec(GetMousePosition(), viewport))
+                selectedCollection = i;
+        }
+        y += 14;
+        DrawSemiboldText("SAVED REQUESTS", 15, y, 13, theme.muted);
+        y += 25;
+        for (int i = savedCount - 1; i >= 0; i--) {
+            if (selectedCollection >= 0 && selectedCollection < collectionCount &&
+                strcmp(savedRequests[i].collection, collections[selectedCollection]) != 0) continue;
+            Rectangle r = {left, (float)y, wide, 25};
+            if (CheckCollisionPointRec(GetMousePosition(), r)) DrawRectangleRec(r, theme.input);
+            SidebarRowText(savedRequests[i].name, y, theme.text, ICON_FILE, theme.success);
+            if (!contextAction && SidebarRightClicked(r, viewport)) OpenContextMenu(2, i, height);
+            else if (!contextAction && !contextKind && Clicked(r) && CheckCollisionPointRec(GetMousePosition(), viewport))
+                LoadStored(&savedRequests[i]);
+            y += 28;
+        }
+        y += 14;
+        DrawSemiboldText("HISTORY", 15, y, 13, theme.muted);
+        y += 25;
+        for (int i = 0; i < historyCount; i++, y += 28) {
+            char label[120];
+            snprintf(label, sizeof(label), "%s %ld %.65s", Request_MethodName(history[i].method),
+                     history[i].status, history[i].url);
+            Rectangle r = {left, (float)y, wide, 25};
+            if (CheckCollisionPointRec(GetMousePosition(), r)) DrawRectangleRec(r, theme.input);
+            SidebarRowText(label, y, theme.text, ICON_CLOCK, theme.muted);
+            if (!contextAction && !contextKind && Clicked(r) && CheckCollisionPointRec(GetMousePosition(), viewport)) {
+                if (tabCount < MAX_REQUEST_TABS) AddTab();
+                RequestTab *t = GetActiveTab();
+                ClearResult(t);
+                Request_SetMethod(&t->request, history[i].method);
+                Request_SetURL(&t->request, history[i].url);
+                snprintf(t->url.text, sizeof(t->url.text), "%s", history[i].url);
+                t->url.length = (int)strlen(t->url.text);
+                t->url.cursor = t->url.length;
+            }
+        }
+        EndScissorMode();
+    }
+
+    DrawRectangle(0, height - 83, 240, 52, theme.surface);
+    DrawLine(12, height - 83, 226, height - 83, theme.border);
+    BeginScissorMode(12, height - 70, 215, 26);
+    DrawRegularText(uiNotice, 15, height - 65, 12, theme.muted);
+    EndScissorMode();
     DrawLine(239, 65, 239, height - 30, theme.border);
+
+    /* Draw context menu after the scroll clipping has ended. */
+    if (contextKind != 0 && contextAction == 0) {
+        Rectangle menu = {(float)contextX, (float)contextY, 122, 62};
+        Rectangle rename = {(float)contextX + 2, (float)contextY + 2, 118, 28};
+        Rectangle del = {(float)contextX + 2, (float)contextY + 32, 118, 28};
+        DrawRectangleRec(menu, theme.background);
+        DrawRectangleLinesEx(menu, 1, theme.border);
+        DrawRectangleRec(rename, CheckCollisionPointRec(GetMousePosition(), rename) ? theme.input : theme.background);
+        DrawRectangleRec(del, CheckCollisionPointRec(GetMousePosition(), del) ? theme.input : theme.background);
+        ForgeDrawIcon(ICON_PENCIL, contextX + 9, contextY + 8, theme.muted);
+        DrawRegularText("Rename", contextX + 32, contextY + 8, 14, theme.text);
+        ForgeDrawIcon(ICON_TRASH, contextX + 9, contextY + 38, errorColor);
+        DrawRegularText("Delete", contextX + 32, contextY + 38, 14, errorColor);
+        if (IsKeyPressed(KEY_ESCAPE)) contextKind = 0;
+        else if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
+            if (CheckCollisionPointRec(GetMousePosition(), rename)) StartContextAction(1);
+            else if (CheckCollisionPointRec(GetMousePosition(), del)) StartContextAction(2);
+            else contextKind = 0;
+        }
+    }
+
+    /* Modal overlay: keeps destructive actions from happening accidentally. */
+    if (contextAction != 0) {
+        const int px = 12, py = 366;
+        DrawRectangle(7, py - 10, 225, 138, theme.background);
+        DrawRectangleLines(7, py - 10, 225, 138, theme.border);
+        DrawSemiboldText(contextAction == 1 ? "RENAME" : "DELETE CONFIRMATION", px, py, 13, theme.text);
+        if (contextAction == 1) {
+            Rectangle field = {px, (float)(py + 24), 214, 30};
+            UI_TextInputUpdate(&renameInput, field);
+            UI_TextInputDraw(&renameInput, "New name");
+        } else {
+            DrawRegularText("Delete this item?", px, py + 27, 13, theme.muted);
+        }
+        Rectangle cancel = {px, (float)(py + 70), 99, 30};
+        Rectangle confirm = {px + 106, (float)(py + 70), 108, 30};
+        DrawRectangleRec(cancel, theme.input);
+        DrawRectangleRec(confirm, contextAction == 2 ? errorColor : theme.accent);
+        ForgeDrawIcon(ICON_CLOSE, px + 10, py + 78, theme.text);
+        DrawRegularText("Cancel", px + 30, py + 78, 13, theme.text);
+        ForgeDrawIcon(contextAction == 1 ? ICON_CHECK : ICON_TRASH, px + 115, py + 78, theme.text);
+        DrawRegularText(contextAction == 1 ? "Save" : "Delete", px + 136, py + 78, 13, theme.text);
+        if (IsKeyPressed(KEY_ESCAPE) || Clicked(cancel)) {
+            contextAction = 0;
+            renameInput.focused = false;
+        } else if (Clicked(confirm) || (contextAction == 1 && IsKeyPressed(KEY_ENTER))) {
+            int ok = 0;
+            if (actionKind == 1) {
+                if (contextAction == 1) ok = Store_RenameCollection(actionIndex, renameInput.text);
+                else {
+                    ok = Store_DeleteCollection(actionIndex);
+                    if (ok) {
+                        if (selectedCollection == actionIndex) selectedCollection = -1;
+                        else if (selectedCollection > actionIndex) selectedCollection--;
+                    }
+                }
+            } else if (actionKind == 2) {
+                if (contextAction == 1) ok = Store_RenameRequest(actionIndex, renameInput.text);
+                else ok = Store_DeleteRequest(actionIndex);
+            }
+            snprintf(uiNotice, sizeof(uiNotice), "%s", ok ? "Change saved" : "Operation failed (check name/storage)");
+            if (ok) { contextAction = 0; renameInput.focused = false; }
+        }
+    }
 }
+
 static void DrawTabs(int width)
 {
     const int x0 = 270, y = 77, h = 34;
@@ -381,7 +725,7 @@ static void DrawTabs(int width)
 static void SendEditedRequest(RequestTab *tab)
 {
     ClearResult(tab);
-    if (tab->request.method == HTTP_METHOD_POST &&
+    if ((tab->request.method == HTTP_METHOD_POST || tab->request.method == HTTP_METHOD_PUT || tab->request.method == HTTP_METHOD_PATCH) &&
         !BodyEditor_CheckJSON(tab->body.text, tab->bodyMessage, (int)sizeof(tab->bodyMessage)))
     {
         tab->bodyError = true;
@@ -403,8 +747,7 @@ static void DrawRequestEditor(int width)
     methodButton.label = Request_MethodName(tab->request.method);
     if (UI_ButtonUpdate(&methodButton, method))
     {
-        Request_SetMethod(&tab->request, tab->request.method == HTTP_METHOD_GET ? HTTP_METHOD_POST
-                                                                                : HTTP_METHOD_GET);
+        Request_SetMethod(&tab->request, (HttpMethod)((tab->request.method + 1) % 5));
         ClearResult(tab);
         methodButton.label = Request_MethodName(tab->request.method);
     }
@@ -430,38 +773,23 @@ static void DrawRequestEditor(int width)
     UI_ButtonDraw(&methodButton);
     UI_TextInputDraw(&tab->url, "Enter request URL...");
     UI_ButtonDraw(&sendButton);
+    ForgeDrawIcon(tab->request.status == REQUEST_LOADING ? ICON_CLOSE : ICON_SEND, width - 151, 168, theme.text);
 }
 static void DrawBodyEditor(int width)
 {
-    RequestTab *tab = GetActiveTab();
-    const int x = 270;
-    Rectangle bodyTab = {(float)x, 213, 130, 32};
-    Rectangle headersTab = {(float)(x + 140), 213, 130, 32};
-    if (Clicked(bodyTab) || Clicked(headersTab))
-    {
-        tab->editingHeaders = Clicked(headersTab);
-        tab->body.focused = false;
-        tab->headers.focused = false;
+    RequestTab *tab=GetActiveTab();const int x=270;
+    const char *names[]={"Body","Headers","Params"};
+    for(int i=0;i<3;i++){
+        Rectangle r={(float)(x+i*115),213,108,32};
+        if(Clicked(r)){tab->editorMode=i;tab->body.focused=false;tab->headers.focused=false;tab->params.focused=false;}
+        DrawRectangleRec(r,tab->editorMode==i?theme.input:theme.surface);
+        DrawSemiboldText(names[i],x+12+i*115,219,17,theme.text);
     }
-    DrawRectangleRec(bodyTab, tab->editingHeaders ? theme.surface : theme.input);
-    DrawRectangleRec(headersTab, tab->editingHeaders ? theme.input : theme.surface);
-    DrawSemiboldText("Body", x + 12, 219, 18, theme.text);
-    DrawSemiboldText("Headers", x + 152, 219, 18, theme.text);
-    DrawRegularText(
-        tab->editingHeaders
-            ? "One Name: Value per line"
-            : (tab->request.method == HTTP_METHOD_GET ? "GET sends no body" : "JSON request body"),
-        x + 285, 222, 13, theme.muted);
-    Rectangle bounds = {(float)x, 250, (float)(width - 300), 150};
-    BodyEditor *editor = tab->editingHeaders ? &tab->headers : &tab->body;
-    char old[BODY_CAPACITY];
-    memcpy(old, editor->text, sizeof(old));
-    BodyEditor_Update(editor, bounds);
-    if (strcmp(old, editor->text) != 0)
-    {
-        ClearResult(tab);
-    }
-    BodyEditor_Draw(editor);
+    DrawRegularText(tab->editorMode==1?"Name: Value per line":tab->editorMode==2?"One key=value per line":tab->request.method==HTTP_METHOD_GET?"GET sends no body":"JSON request body",x+355,222,13,theme.muted);
+    Rectangle bounds={(float)x,250,(float)(width-300),150};
+    BodyEditor *eds[]={&tab->body,&tab->headers,&tab->params};BodyEditor *editor=eds[tab->editorMode];
+    char old[BODY_CAPACITY];memcpy(old,editor->text,sizeof(old));
+    BodyEditor_Update(editor,bounds);if(strcmp(old,editor->text)!=0)ClearResult(tab);BodyEditor_Draw(editor);
 }
 /* Response text layout and rendering. */
 static int CountLines(const char *s)
@@ -666,13 +994,11 @@ static void DrawStatusBar(int width, int height)
     }
     else if (tab->request.status == REQUEST_LOADING)
     {
-        status = tab->request.method == HTTP_METHOD_POST ? "API Forge | Sending POST request..."
-                                                         : "API Forge | Sending GET request...";
+        status = "API Forge | Sending request...";
     }
     else if (tab->request.status == REQUEST_COMPLETED)
     {
-        status = tab->request.method == HTTP_METHOD_POST ? "API Forge | Live POST completed"
-                                                         : "API Forge | Live GET completed";
+        status = "API Forge | Live request completed";
         color = theme.success;
     }
     DrawRegularText(status, 20, height - 23, 14, color);
@@ -697,6 +1023,7 @@ void UI_DrawWorkspace(int width, int height)
 
 void UI_Shutdown(void)
 {
+    if (appLogo.id != 0) { UnloadTexture(appLogo); appLogo.id = 0; }
     /* Signal every worker first so shutdown does not wait serially on timeouts. */
     for (PendingRequest *item = pendingRequests; item; item = item->next)
     {
