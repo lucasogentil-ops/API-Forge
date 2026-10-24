@@ -1,4 +1,3 @@
-
 cmake_minimum_required(VERSION 3.16)
 
 project(APIForge LANGUAGES C)
@@ -9,6 +8,7 @@ set(CMAKE_C_EXTENSIONS OFF)
 
 find_package(raylib CONFIG REQUIRED)
 find_package(CURL REQUIRED)
+find_package(cJSON CONFIG REQUIRED)
 set(API_FORGE_INCLUDE_DIRS
     "${CMAKE_CURRENT_SOURCE_DIR}/src"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/ui"
@@ -38,6 +38,8 @@ add_executable(api-forge
     src/network/http_status.c
     src/requests/request_store.c
     src/requests/query_params.c
+    src/network/json_formatter.c
+    src/network/json_formatter.h
 )
 
 target_include_directories(api-forge PRIVATE ${API_FORGE_INCLUDE_DIRS})
@@ -45,8 +47,8 @@ target_include_directories(api-forge PRIVATE ${API_FORGE_INCLUDE_DIRS})
 target_link_libraries(api-forge PRIVATE
     raylib
     CURL::libcurl
+    cjson
 )
-
 if(CMAKE_C_COMPILER_ID STREQUAL "GNU")
     target_compile_options(api-forge PRIVATE
         -Wall
@@ -97,10 +99,15 @@ if(BUILD_TESTING)
     src/network/http_client.c
     src/network/http_async.c
     src/network/http_status.c
+    src/network/json_formatter.c
     src/requests/request_store.c
     src/requests/query_params.c)
     target_include_directories(tab-requests-test PRIVATE ${API_FORGE_INCLUDE_DIRS})
-    target_link_libraries(tab-requests-test PRIVATE raylib CURL::libcurl)
+   target_link_libraries(tab-requests-test PRIVATE
+    raylib
+    CURL::libcurl
+    cjson
+)
     if(CMAKE_C_COMPILER_ID STREQUAL "GNU")
         target_compile_options(tab-requests-test PRIVATE -Wall -Wextra -Wpedantic)
     endif()

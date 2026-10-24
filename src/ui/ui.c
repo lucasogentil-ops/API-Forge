@@ -9,6 +9,7 @@
 #include <stdlib.h>
 #include <stdio.h>
 #include <string.h>
+#include "json_formatter.h"
 
 #define MAX_REQUEST_TABS 8
 #define TAB_WIDTH 138
@@ -41,6 +42,7 @@ typedef struct
     int number;
     unsigned generation;
     HttpResponse response;
+    char *formattedResponse;
 } RequestTab;
 
 static RequestTab tabs[MAX_REQUEST_TABS];
@@ -110,6 +112,12 @@ static void PollRequests(void)
                 /* Move ownership into the tab; the local copy must not free it. */
                 tab->response = response;
                 memset(&response, 0, sizeof(response));
+                JsonFormatter_Free(tab->formattedResponse);
+                tab->formattedResponse = NULL;
+                if (success && tab->response.body != NULL)
+                {
+                    tab->formattedResponse = JsonFormatter_Format(tab->response.body);
+                }
                 tab->request.status = success ? REQUEST_COMPLETED : REQUEST_ERROR;
                 snprintf(tab->request.message, sizeof(tab->request.message), "%s",
                          success ? "Request completed."
@@ -231,6 +239,8 @@ static void ClearResult(RequestTab *tab)
 {
     CancelTabRequests(tab);
     tab->generation++;
+    JsonFormatter_Free(tab->formattedResponse);
+    tab->formattedResponse = NULL;
     HttpClient_FreeResponse(&tab->response);
     tab->request.status = REQUEST_IDLE;
     tab->request.message[0] = '\0';
@@ -281,6 +291,8 @@ static void CloseTab(int index)
         return;
     }
     CancelTabRequests(&tabs[index]);
+    JsonFormatter_Free(tabs[index].formattedResponse);
+    tabs[index].formattedResponse = NULL;
     HttpClient_FreeResponse(&tabs[index].response);
     if (tabCount == 1)
     {
@@ -900,7 +912,9 @@ static void DrawResponseViewer(int width, int height)
         EndScissorMode();
         return;
     }
-    const char *bodyText = tab->response.body ? tab->response.body : "";
+    const char *bodyText = tab->formattedResponse != NULL
+                               ? tab->formattedResponse
+                               : (tab->response.body ? tab->response.body : "");
     const char *headers = tab->response.headers ? tab->response.headers : "";
     const int headerHeight = 78, lineHeight = 23, innerX = x + 20,
               visibleHeight = panelHeight - headerHeight - 12;
@@ -1065,6 +1079,8 @@ void UI_Shutdown(void)
     }
     for (int i = 0; i < tabCount; i++)
     {
+        JsonFormatter_Free(tabs[i].formattedResponse);
+        tabs[i].formattedResponse = NULL;
         HttpClient_FreeResponse(&tabs[i].response);
     }
 }
