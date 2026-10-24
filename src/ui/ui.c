@@ -902,7 +902,7 @@ static void DrawResponseViewer(int width, int height)
     }
     const char *bodyText = tab->response.body ? tab->response.body : "";
     const char *headers = tab->response.headers ? tab->response.headers : "";
-    const int headerHeight = 57, lineHeight = 23, innerX = x + 20,
+    const int headerHeight = 78, lineHeight = 23, innerX = x + 20,
               visibleHeight = panelHeight - headerHeight - 12;
     int contentHeight = 12 + 30 + CountLines(headers) * lineHeight + 20 + 30 +
                         CountLines(bodyText) * lineHeight + 20;
@@ -925,13 +925,66 @@ static void DrawResponseViewer(int width, int height)
         tab->responseScroll = maxScroll;
     }
     BeginScissorMode(x + 1, y + 1, panelWidth - 2, panelHeight - 2);
-    char statusLabel[64];
-    snprintf(statusLabel, sizeof(statusLabel), "HTTP %ld %s", tab->response.status_code,
-             HttpStatus_Reason(tab->response.status_code));
-    DrawSemiboldText(statusLabel, innerX, y + 15, 20,
-                     !HttpStatus_IsSuccess(tab->response.status_code) ? errorColor : theme.success);
-    DrawRegularText("LIVE RESPONSE", x + panelWidth - 175, y + 20, 13, theme.muted);
-    DrawLine(innerX, y + headerHeight - 1, x + panelWidth - 20, y + headerHeight - 1, theme.border);
+char statusLabel[64];
+snprintf(statusLabel, sizeof(statusLabel), "HTTP %ld %s",
+         tab->response.status_code,
+         HttpStatus_Reason(tab->response.status_code));
+
+DrawSemiboldText(
+    statusLabel,
+    innerX,
+    y + 12,
+    20,
+    !HttpStatus_IsSuccess(tab->response.status_code)
+        ? errorColor
+        : theme.success
+);
+
+/* AF-026: Response time and body size */
+char metricsLabel[128];
+
+double responseTime = tab->response.response_time_ms;
+size_t responseSize = tab->response.body_size;
+
+if (responseSize >= 1024 * 1024)
+{
+    snprintf(metricsLabel, sizeof(metricsLabel),
+             "Time: %.0f ms  |  Size: %.2f MB",
+             responseTime,
+             (double)responseSize / (1024.0 * 1024.0));
+}
+else if (responseSize >= 1024)
+{
+    snprintf(metricsLabel, sizeof(metricsLabel),
+             "Time: %.0f ms  |  Size: %.2f KB",
+             responseTime,
+             (double)responseSize / 1024.0);
+}
+else
+{
+    snprintf(metricsLabel, sizeof(metricsLabel),
+             "Time: %.0f ms  |  Size: %zu B",
+             responseTime,
+             responseSize);
+}
+
+DrawRegularText(metricsLabel, innerX, y + 43, 14, theme.muted);
+
+DrawRegularText(
+    "LIVE RESPONSE",
+    x + panelWidth - 175,
+    y + 20,
+    13,
+    theme.muted
+);
+
+DrawLine(
+    innerX,
+    y + headerHeight - 1,
+    x + panelWidth - 20,
+    y + headerHeight - 1,
+    theme.border
+);
     EndScissorMode();
     if (visibleHeight <= 0)
     {

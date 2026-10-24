@@ -1,4 +1,3 @@
-
 #include "http_client.h"
 
 #include <curl/curl.h>
@@ -477,6 +476,13 @@ int HttpClient_Send(const HttpRequest *request, HttpResponse *response)
     CURLcode result = curl_easy_perform(curl);
 
     curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &response->status_code);
+
+    double total_time_seconds = 0.0;
+    if (curl_easy_getinfo(curl, CURLINFO_TOTAL_TIME, &total_time_seconds) == CURLE_OK)
+    {
+        response->response_time_ms = total_time_seconds * 1000.0;
+    }
+
     if (result == CURLE_OK)
     {
         response->error = HTTP_ERROR_NONE;

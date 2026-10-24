@@ -47,6 +47,7 @@ typedef struct HttpRequest
 typedef struct HttpResponse
 {
     long status_code;
+    double response_time_ms;
     char *body;
     size_t body_size;
     char *headers;
