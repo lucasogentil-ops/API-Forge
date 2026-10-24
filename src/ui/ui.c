@@ -59,7 +59,7 @@ static int actionKind = 0, actionIndex = -1;
 static UITextInput renameInput;
 static char uiNotice[160];
 static char effectiveUrl[4096];
-static Texture2D appLogo = {0};
+
 
 typedef struct PendingRequest
 {
@@ -219,29 +219,6 @@ static void Initialize(void)
     UI_ButtonInit(&sendButton, "Send", theme.accent, theme.text);
     InitializeTab(&tabs[0]);
     UI_TextInputInit(&saveName); UI_TextInputInit(&collectionName); UI_TextInputInit(&renameInput); Store_Load();
-   // Load the API Forge logo relative to the executable.
-const char *logoPath = TextFormat(
-    "%sassets/api_forge.png",
-    GetApplicationDirectory()
-);
-
-if (FileExists(logoPath))
-{
-    appLogo = LoadTexture(logoPath);
-
-    if (appLogo.id != 0)
-    {
-        TraceLog(LOG_INFO, "API Forge header logo loaded successfully.");
-    }
-    else
-    {
-        TraceLog(LOG_WARNING, "Failed to load API Forge header logo.");
-    }
-}
-else
-{
-    TraceLog(LOG_WARNING, "API Forge header logo not found: %s", logoPath);
-}
     tabCount = 1;
     initialized = true;
 }
@@ -335,10 +312,7 @@ static bool Clicked(Rectangle r)
 static void DrawHeader(int width)
 {
     DrawRectangle(0, 0, width, 65, theme.surface);
-    if (appLogo.id != 0)
-        DrawTexturePro(appLogo, (Rectangle){0, 0, (float)appLogo.width, (float)appLogo.height},
-                       (Rectangle){20, 13, 40, 40}, (Vector2){0, 0}, 0, WHITE);
-    DrawSemiboldText("API FORGE", 70, 18, 26, theme.text);
+DrawSemiboldText("API FORGE", 20, 18, 26, theme.text);
     DrawRegularText("Desktop API Testing Platform", 265, 25, 16, theme.muted);
     DrawRegularText("v1.0", width - 75, 24, 16, theme.muted);
     DrawLine(0, 64, width, 64, theme.border);
@@ -1023,7 +997,7 @@ void UI_DrawWorkspace(int width, int height)
 
 void UI_Shutdown(void)
 {
-    if (appLogo.id != 0) { UnloadTexture(appLogo); appLogo.id = 0; }
+    
     /* Signal every worker first so shutdown does not wait serially on timeouts. */
     for (PendingRequest *item = pendingRequests; item; item = item->next)
     {

@@ -110,33 +110,6 @@ if(BUILD_TESTING)
     set_tests_properties(tab-requests PROPERTIES TIMEOUT 45)
 endif()
 
-# Embed the API Forge icon in the Windows executable.
-if(WIN32)
-    enable_language(RC)
-
-    configure_file(
-        "${CMAKE_CURRENT_SOURCE_DIR}/cmake/api_forge.rc.in"
-        "${CMAKE_CURRENT_BINARY_DIR}/api_forge.rc"
-        @ONLY
-    )
-
-    target_sources(api-forge PRIVATE
-        "${CMAKE_CURRENT_BINARY_DIR}/api_forge.rc"
-    )
-endif()
-
-# Copy the runtime logo beside the executable.
-add_custom_command(TARGET api-forge POST_BUILD
-    COMMAND "${CMAKE_COMMAND}" -E make_directory
-        "$<TARGET_FILE_DIR:api-forge>/assets"
-
-    COMMAND "${CMAKE_COMMAND}" -E copy_if_different
-        "${CMAKE_CURRENT_SOURCE_DIR}/assets/icons/api_forge.png"
-        "$<TARGET_FILE_DIR:api-forge>/assets/api_forge.png"
-
-    VERBATIM
-)
-
 # Copy fonts so the app can also be launched from the build directory.
 add_custom_command(TARGET api-forge POST_BUILD
     COMMAND "${CMAKE_COMMAND}" -E make_directory "$<TARGET_FILE_DIR:api-forge>/assets/fonts"

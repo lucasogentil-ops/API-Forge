@@ -27,54 +27,6 @@ void App_Init(AppState *app)
     InitWindow(APP_WIDTH, APP_HEIGHT, APP_TITLE);
 
     // --------------------------------------------------
-    // API FORGE CUSTOM WINDOW ICON
-    // --------------------------------------------------
-
-    // Find the directory containing api-forge.exe.
-    const char *appDir = GetApplicationDirectory();
-
-    // Build the absolute path to our application logo.
-    const char *iconPath = TextFormat(
-        "%sassets/api_forge.png",
-        appDir
-    );
-
-    if (FileExists(iconPath))
-    {
-        Image icon = LoadImage(iconPath);
-
-        if (icon.data != NULL)
-        {
-            // Set the Windows title-bar and taskbar icon.
-            SetWindowIcon(icon);
-
-            // Release the image after applying it.
-            UnloadImage(icon);
-
-            TraceLog(
-                LOG_INFO,
-                "API Forge window icon loaded successfully."
-            );
-        }
-        else
-        {
-            TraceLog(
-                LOG_WARNING,
-                "Failed to load API Forge icon: %s",
-                iconPath
-            );
-        }
-    }
-    else
-    {
-        TraceLog(
-            LOG_WARNING,
-            "API Forge icon not found: %s",
-            iconPath
-        );
-    }
-
-    // --------------------------------------------------
     // LOAD APPLICATION FONTS
     // --------------------------------------------------
 
