@@ -43,6 +43,7 @@ typedef struct
     unsigned generation;
     HttpResponse response;
     char *formattedResponse;
+    double copiedUntil;
 } RequestTab;
 
 static RequestTab tabs[MAX_REQUEST_TABS];
@@ -247,6 +248,7 @@ static void ClearResult(RequestTab *tab)
     tab->bodyError = false;
     tab->bodyMessage[0] = '\0';
     tab->responseScroll = 0;
+    tab->copiedUntil = 0.0;
 }
 static void CancelRequest(RequestTab *tab)
 {
@@ -867,6 +869,49 @@ static void DrawResponseViewer(int width, int height)
     RequestTab *tab = GetActiveTab();
     const int x = 270, panelWidth = width - 300, y = 455, panelHeight = height - y - 55;
     DrawSemiboldText("Response", x, 425, 20, theme.text);
+    /* AF-028: Interactive copy button with per-tab confirmation. */
+    if (tab->request.status == REQUEST_COMPLETED && panelWidth >= 220)
+    {
+        Rectangle copyButton = {(float)(x + panelWidth - 145), 418.0f, 145.0f, 32.0f};
+        bool hovered = CheckCollisionPointRec(GetMousePosition(), copyButton);
+        bool pressed = hovered && IsMouseButtonDown(MOUSE_BUTTON_LEFT);
+        bool copied = GetTime() < tab->copiedUntil;
+        Color buttonColor = copied ? (Color){22, 163, 74, 255}
+                            : pressed ? (Color){29, 78, 216, 255}
+                            : hovered ? (Color){59, 130, 246, 255}
+                                      : theme.accent;
+
+        DrawRectangleRounded(copyButton, 0.25f, 8, buttonColor);
+        DrawRectangleRoundedLinesEx(copyButton, 0.25f, 8, 1.0f,
+                                    hovered ? theme.text : theme.border);
+
+        if (copied)
+        {
+            ForgeDrawIcon(ICON_CHECK, (int)copyButton.x + 16,
+                          (int)copyButton.y + 9, theme.text);
+        }
+        else
+        {
+            int iconX = (int)copyButton.x + 16;
+            int iconY = (int)copyButton.y + 8;
+            DrawRectangleLines(iconX + 2, iconY + 3, 12, 13, theme.text);
+            DrawRectangle(iconX + 5, iconY, 6, 5, theme.text);
+        }
+
+        DrawSemiboldText(copied ? "Copied!" : "Copy Body",
+                         (int)copyButton.x + 42,
+                         (int)copyButton.y + 7, 14, theme.text);
+
+        if (hovered)
+        {
+            SetMouseCursor(MOUSE_CURSOR_POINTING_HAND);
+        }
+        if (Clicked(copyButton))
+        {
+            SetClipboardText(tab->response.body ? tab->response.body : "");
+            tab->copiedUntil = GetTime() + 1.5;
+        }
+    }
     if (panelHeight <= 2)
     {
         return;
@@ -1052,6 +1097,7 @@ void UI_DrawWorkspace(int width, int height)
         Initialize();
     }
     PollRequests();
+    SetMouseCursor(MOUSE_CURSOR_DEFAULT);
     ClearBackground(theme.background);
     DrawHeader(width);
     DrawSidebar(height);
