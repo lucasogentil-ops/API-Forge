@@ -6,6 +6,10 @@
 #include <stdlib.h>
 #include <string.h>
 
+#ifdef _WIN32
+#include <windows.h>
+#endif
+
 typedef struct ResponseBuffer
 {
     char *data;
@@ -313,11 +317,52 @@ static int CheckCancellation(void *context, curl_off_t downloadTotal, curl_off_t
     return request->should_cancel && request->should_cancel(request->cancel_context);
 }
 
+/* Find the bundled trust store beside the Windows executable, not the CWD. */
+#ifdef _WIN32
+static int GetPortableCABundlePath(char *path, size_t capacity)
+{
+    if (capacity > MAXDWORD)
+        return 0;
+
+    DWORD length = GetModuleFileNameA(NULL, path, (DWORD)capacity);
+    if (length == 0 || length >= capacity)
+        return 0;
+
+    char *backslash = strrchr(path, '\\');
+    char *forward_slash = strrchr(path, '/');
+    char *separator = backslash;
+    if (forward_slash != NULL && (separator == NULL || forward_slash > separator))
+        separator = forward_slash;
+    if (separator == NULL)
+        return 0;
+
+    const char suffix[] = "\\certs\\ca-bundle.crt";
+    size_t directory_length = (size_t)(separator - path);
+    if (directory_length + sizeof(suffix) > capacity)
+        return 0;
+
+    memcpy(path + directory_length, suffix, sizeof(suffix));
+    return 1;
+}
+#endif
+
 /* Options shared by GET and POST. The buffers outlive curl_easy_perform. */
 static void ConfigureTransfer(CURL *curl, const HttpRequest *request, ResponseBuffer *body,
                               ResponseBuffer *headers, char *errorBuffer)
 {
     curl_easy_setopt(curl, CURLOPT_URL, request->url);
+#ifdef _WIN32
+    char ca_bundle_path[4096];
+    if (GetPortableCABundlePath(ca_bundle_path, sizeof(ca_bundle_path)))
+    {
+        FILE *ca_file = fopen(ca_bundle_path, "rb");
+        if (ca_file != NULL)
+        {
+            fclose(ca_file);
+            curl_easy_setopt(curl, CURLOPT_CAINFO, ca_bundle_path);
+        }
+    }
+#endif
     if (request->should_cancel)
     {
         curl_easy_setopt(curl, CURLOPT_NOPROGRESS, 0L);

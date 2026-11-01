@@ -22,3 +22,9 @@ cmake-build-*/
 api-forge-collections*.json
 api-forge-collections*.json.backup
 api-forge-requests.dat.backup*
+
+# Local release packages
+/release/
+
+# Temporary local REST API test server
+/local-api-test/
